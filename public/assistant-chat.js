@@ -121,7 +121,8 @@ const StudioAssistantChat = (() => {
         const prior=this.latestPlan;
         const last=thread.messages.at(-1);
         // A failed request can be retried or clarified with its original requirements intact.
-        const previous=(last?.state==='error'&&last.request?.projectId===this.projectId?last.request:null) || prior?.request;
+        const followup=['error','clarification'].includes(last?.state)&&last.request?.projectId===this.projectId;
+        const previous=(followup?last.request:null)||prior?.request;
         const boundary=thread.messages.findLastIndex(m=>['applied','cancelled'].includes(m.state));
         const carried=this.providerLabel==='OpenAI · онлайн'
           ?thread.messages.slice(boundary+1).filter(m=>m.role==='user').flatMap(m=>m.files||[])
@@ -130,7 +131,8 @@ const StudioAssistantChat = (() => {
         if(inputs.reduce((n,f)=>n+f.text.length,0)>100000){
           this.error='Объём требований превышает 100 000 символов. Начните отдельную беседу для нового раздела ТЗ.';return;
         }
-        const prompt=previous?previous.prompt+'\nУточнение пользователя: '+answer:answer;
+        const question=last?.state==='clarification'?'\nВопрос помощника: '+last.text:'';
+        const prompt=previous?previous.prompt+question+'\nУточнение пользователя: '+answer:answer;
         if(prompt.length>24000){this.error='Запрос с уточнениями превышает 24 000 символов. Разделите работу на несколько планов.';return;}
         const request={prompt,files:inputs,projectId:this.projectId};
         const history=thread.messages.slice(-16).map(m=>({role:m.role,text:m.text}));
@@ -150,7 +152,11 @@ const StudioAssistantChat = (() => {
               this.scrollEnd();
             }});
           if(token!==this.requestToken||!this.live)return;
-          if(proposal?.kind==='answer'){
+          if(proposal?.kind==='clarification'){
+            if(prior)prior.state='replaced';
+            thread.messages.push(this.message('assistant',proposal.text,{state:'clarification',choices:proposal.choices,
+              request,providerLabel:proposal.providerLabel||this.providerLabel}));
+          }else if(proposal?.kind==='answer'){
             thread.messages.push(this.message('assistant',String(proposal.text||'Уточните запрос.'),{providerLabel:proposal.providerLabel||this.providerLabel}));
           }else{
             this.acceptProposal(proposal,request);
@@ -161,6 +167,10 @@ const StudioAssistantChat = (() => {
         }finally{
           if(token===this.requestToken&&this.live){this.pending='';this.aborter=null;this.touch();this.scrollEnd();this.focusEditor();}
         }
+      },
+      answerChoice(text){
+        if(this.busy)return;
+        this.thread.draft=text;return this.send();
       },
       acceptProposal(proposal,request){
         if(!proposal?.id||!Array.isArray(proposal.operations)||!proposal.operations.length)throw Error('План не содержит операций Studio. Уточните классы, поля или требуемое изменение.');
@@ -178,7 +188,13 @@ const StudioAssistantChat = (() => {
       },
       receiveExternal(proposal){
         if(this.busy)throw Error('Дождитесь завершения текущего запроса.');
-        this.acceptProposal(proposal,{prompt:proposal.prompt||proposal.summary||'',files:[]});
+        if(proposal.projectId&&proposal.projectId!==this.projectId)throw Error('Ответ относится к другому проекту.');
+        const request={projectId:this.projectId,prompt:proposal.prompt||proposal.summary||'',
+          files:proposal.requirements?[{name:'Исходное ТЗ',text:proposal.requirements}]:[]};
+        if(proposal.kind==='clarification'){
+          const prior=this.latestPlan;if(prior)prior.state='replaced';
+          this.thread.messages.push(this.message('assistant',proposal.text,{state:'clarification',choices:proposal.choices,request,providerLabel:proposal.providerLabel}));
+        }else this.acceptProposal(proposal,request);
         if(this.thread.messages.length===1)this.thread.title=this.shorten(proposal.appName||'План из ChatGPT');
         this.touch();this.scrollEnd();
       },
@@ -230,6 +246,7 @@ const StudioAssistantChat = (() => {
               <b>{{m.role==='user'?'Вы':'Помощник Studio'}}</b><time :datetime="m.at">{{formatTime(m.at)}}</time></div>
             <div class="ach-message-body">
               <p v-if="m.text" class="ach-bubble">{{m.text}}</p>
+              <div v-if="m.state==='clarification'&&m.id===thread.messages.at(-1)?.id&&m.choices?.length" class="ach-answer-choices"><button v-for="choice in m.choices" :key="choice" type="button" class="ach-utility" :disabled="busy" @click="answerChoice(choice)">{{choice}}</button></div>
               <div v-if="m.files?.length" class="ach-attachments"><button v-for="f in m.files" :key="f.name" type="button" :aria-label="'Посмотреть текст '+f.name" @click="previewFile(f)"><ic n="FileText"></ic>{{f.name}}</button></div>
               <div v-if="m.proposal" class="ach-plan">
                 <div class="ach-plan-heading"><span class="ach-plan-icon"><ic n="GitBranch"></ic></span>

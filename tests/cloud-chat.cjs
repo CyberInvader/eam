@@ -54,7 +54,9 @@ async function test() {
   assert.equal(answer.text,'У проекта три класса.');
   const context=sent.at(-1).metadata;
   assert.equal(context.entities.length,3);
-  assert.ok(context.tables.length&&context.pages.length&&context.workflows.length);
+  assert.ok(context.tables.length&&context.workflows.length);
+  assert.equal(context.pages.length,0);
+  assert(context.runtimeDefaults.perReadableClass.includes('register'));
   assert(!JSON.stringify(sent.at(-1)).includes('secret-record-for-test'));
 
   scenario=(input,frame)=>frame('done',{specification:input.feedback?

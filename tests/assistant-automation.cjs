@@ -28,8 +28,7 @@ async function main() {
   assert.throws(() => plan(example),/уже есть/);
   const wf = app.p.draft.workflows[0], src = app.p.draft.classes.find(c => c.id === wf.classId);
   const dst = app.p.draft.classes.find(c => c.id !== src.id);
-  const card = app.p.draft.pages.find(p => p.cls === src.id && p.kind === 'card');
-  assert.ok(card.root.children.some(n => n.type === 'Transitions'));
+  assert.equal(app.p.draft.pages.length,0);
   const builtinTask = app.p.draft.task.flows[0];
   assert.equal(builtinTask.nodes[1].params.classId,dst.id);
 

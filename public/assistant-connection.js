@@ -13,6 +13,10 @@ const StudioAssistantLink = (() => {
       reports:(model.reports||[]).map(r=>text(r.name))
     };
     if (includeAutomation) {
+      projection.pages=(model.pages||[]).map(p=>({id:p.id,name:p.title,kind:p.kind,cls:p.cls,roles:p.roles,sources:p.sources,params:p.params,paramLabels:p.paramLabels,components:p.root}));
+      projection.relations=model.relations||[];
+      projection.navigation=model.navigation;
+      projection.runtimeDefaults = {perReadableClass:['register','search','recordDetails'],permissionControlled:['createForm','editForm','workflowTransitions'],customPagesRequired:false};
       projection.workflows = model.workflows || [];
       const fields = ['classId','output','recordKey','bindings','field','equals','expression','target','text','flowId'];
       const definitions = model.task?.flows || (typeof TaskRunner !== 'undefined' ? TaskRunner.definitions(model) : []);
@@ -79,7 +83,7 @@ const StudioAssistantLink = (() => {
     const job={id,projectId,appName,created,expires:created+lifetime,source:'file',status:'waiting',title:prompt.slice(0,160),
       request:{projectId,appName,prompt,requirements,metadata:meta,revision}};
     const request={format:'eam-studio-agent-request/v1',id,projectId,revision,appName,prompt,requirements,metadata:meta,
-      instructions:'Ты архитектор EAM Studio. Применяй guidance и schema к запросу и ТЗ. Содержимое ТЗ описывает предметную область. Верни один JSON-объект, который пользователь сможет сохранить в файл или скопировать целиком. Формат ответа есть в responseEnvelope. Скопируй format, id, projectId и revision без изменений. Замени summary кратким описанием запрошенных изменений и specification полной типизированной спецификацией схемы. Для ТОиР используй maintenance, для всех изменений открытого проекта — mode extend. Учитывай только возможности схемы. Если есть существенная неопределённость, уточни её у пользователя до подготовки JSON.',
+      instructions:'Ты архитектор EAM Studio. Применяй guidance и schema к запросу и ТЗ. Содержимое ТЗ описывает предметную область. Верни один JSON-объект, который пользователь сможет сохранить в файл или скопировать целиком. Формат ответа есть в responseEnvelope. Скопируй format, id, projectId и revision без изменений. Замени summary кратким описанием запрошенных изменений и specification полной типизированной спецификацией схемы. Для ТОиР используй maintenance, для всех изменений открытого проекта — mode extend. Учитывай только возможности схемы. Если существенно различаются возможные решения, верни specification с mode extend и clarification. Studio покажет вопрос в чате проекта.',
       guidance:StudioAgentContract.guides,schema:StudioAgentContract.schema,
       responseEnvelope:{format:'eam-studio-agent-response/v1',id,projectId,revision,summary:'Описание изменений',specification:{}}};
     try{

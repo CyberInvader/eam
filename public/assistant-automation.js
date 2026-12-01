@@ -143,7 +143,7 @@ const StudioAssistantAutomation = (() => {
       if (!original && !item.initial) throw Error(item.name + ' · укажите initial для нового процесса.');
       requireUnique(item.states,s => s.id,item.name);
       requireUnique(item.transitions,t => t.id,item.name);
-      const transitions = item.transitions.map(({runTasks,...t}) => {
+      const transitions = item.transitions.map(({runTasks,syncStates,...t}) => {
         if (t.role) role(t.role);
         if (t.approver) role(t.approver);
         if (t.when) {
@@ -153,14 +153,27 @@ const StudioAssistantAutomation = (() => {
           else if (t.when.value !== undefined) throw Error(t.name + ' · проверке заполнения не требуется value.');
           t.when = {...t.when,field:key};
         }
-        if (runTasks?.length) {
-          requireUnique(runTasks,a => a.task,t.name);
+        if(t.requiredFields) t.requiredFields=t.requiredFields.map(ref=>field(cls,ref));
+        if (runTasks?.length || syncStates?.length) {
+          requireUnique(runTasks||[],a => a.task,t.name);
           const actions = [...(original?.transitions.find(edge => edge.id === t.id)?.actions || [])];
-          for (const declaration of runTasks) {
+          for (const declaration of runTasks||[]) {
             const action = launch(declaration,cls);
             const index = actions.findIndex(a => a.kind === 'task' && a.flowId === action.flowId);
             if (index < 0) actions.push(action);
             else actions[index] = {...actions[index],...action};
+          }
+          const synchronized = (syncStates||[]).map(s=>{
+            const target=entity(s.entity);
+            access(target,t.role,['read','update']);
+            return {kind:'state',direction:s.direction,target:target.id,state:s.state,link:field(s.direction==='in'?target:cls,s.link)};
+          });
+          const sameLink=a=>JSON.stringify([a.kind,a.direction,a.target,a.link]);
+          requireUnique(synchronized,sameLink,t.name);
+          for(const action of synchronized){
+            const index=actions.findIndex(a=>sameLink(a)===sameLink(action));
+            if(index<0)actions.push(action);
+            else actions[index]={...actions[index],...action};
           }
           t.actions = actions;
         }

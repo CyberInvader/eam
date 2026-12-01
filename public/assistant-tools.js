@@ -1,6 +1,6 @@
 /* Studio's typed, browser-local assistant tools. A proposal is data and is applied only to a detached dev draft. */
 const StudioAssistantTools = (() => {
-  const demoPrompt = 'Создай ТОиР для ремонтной службы. Нужны оборудование, заявки на ремонт и наряды. Диспетчер согласует заявку. После согласования создаётся связанный наряд. Выдели аварийные заявки по приоритету. Добавь реестры и отчёт по приоритетам заявок.';
+  const demoPrompt = 'Создай ТОиР для ремонтной службы. Нужны оборудование, заявки на ремонт и наряды. Диспетчер согласует заявку. После согласования создаётся связанный наряд. Выдели аварийные заявки по приоритету. Добавь отчёт по приоритетам заявок.';
   const maintenanceRoles = ['Диспетчер','Мастер','Механик'];
   const translit = Object.fromEntries(Array.from('абвгдеёжзийклмнопрстуфхцчшщъыьэюя').map((c,i)=>[c,['a','b','v','g','d','e','yo','zh','z','i','y','k','l','m','n','o','p','r','s','t','u','f','h','ts','ch','sh','sch','','y','','e','yu','ya'][i]]));
   const typeNames = {string:'Строка',number:'Целое число',decimal:'Дробное число',date:'Дата',datetime:'Дата и время',bool:'Флажок',enum:'Список'};
@@ -56,18 +56,6 @@ const StudioAssistantTools = (() => {
       }]},
       {id:'finish',name:'Завершить ремонт',from:'work',to:'done',role:'Механик'}
     ]};
-  }
-  function addPages(model,cls,kinds){
-    const prev=Pages.list(model).length;Pages.addClassPages(model,cls,kinds);
-    const created=model.pages.slice(prev);
-    const listPage=created.find(p=>p.kind==='list'),card=created.find(p=>p.kind==='card');
-    if(listPage)listPage.root.children.unshift({id:listPage.id+'-new',type:'Button',title:'Создать запись',action:'create',variant:'accent'});
-    if(card&&WorkflowEngine.forClass(model,cls)){
-      card.root.children.push({id:card.id+'-approval',type:'Approval',title:'Согласование'},{id:card.id+'-transitions',type:'Transitions',title:'Переходы'},{id:card.id+'-history',type:'History',title:'История'});
-    }
-    if(!model.navigation)model.navigation={mode:'pages',home:'',order:[]};
-    if(!model.navigation.home&&listPage)model.navigation.home=listPage.id;
-    if(Array.isArray(model.navigation.order))model.navigation.order.push(...created.map(p=>p.id));
   }
   function applyOp(model,op){
     const a=op.args;
@@ -127,7 +115,23 @@ const StudioAssistantTools = (() => {
         page.root.children??=[];
         page.root.children.push(...EAM.copy(a.controls));break;
       }
-      case 'create_views':addPages(model,cls(),a.kinds);break;
+      case 'define_screen': {
+        const pages=Pages.list(model).slice(), index=pages.findIndex(p=>p.id===a.page.id);
+        if(index<0)pages.push(EAM.copy(a.page));else pages[index]=EAM.copy(a.page);
+        model.pages=pages;
+        const nav=model.navigation??={mode:'pages',order:[],home:''};
+        if(Array.isArray(nav.order)&&!nav.order.includes(a.page.id))nav.order.push(a.page.id);
+        if(a.home){nav.mode='pages';nav.home=a.page.id;}
+        break;
+      }
+      case 'set_reference_check': {
+        const checks=cls().refChecks??=[];
+        if(a.index<0)checks.push(EAM.copy(a.rule));else checks[a.index]=EAM.copy(a.rule);
+        break;
+      }
+      case 'set_schedule':cls().onCreateSchedule=EAM.copy(a.behavior);break;
+      case 'create_views':
+        throw Error('Этот план создан прежней версией помощника. Сформируйте план заново: реестры и карточки уже доступны в Runtime.');
       case 'create_report':model.reports.push({name:a.name,cls:cls().id,field:a.field,view:'bar',measure:'count'});break;
       case 'set_sla': {
         const state=model.workflows.find(f=>f.id===a.flowId)?.states.find(s=>s.id===a.stateId);
@@ -276,10 +280,8 @@ const StudioAssistantTools = (() => {
     if(typeof spec!=='object'||Array.isArray(spec))throw Error('Ожидается структурированное описание приложения.');
     const draft=EAM.copy(model),ops=[],warnings=[];
     const push=(tool,label,args)=>{const op=operation(tool,label,args);applyOp(draft,op);ops.push(op);};
-    const pageTargets=[];
     function entity(label,id,table,fields){
       push('create_entity','Класс «'+label+'» и таблица '+table+' · '+fields.map(f=>f.name).join(', '),{name:label,classId:id,tableId:table,fields});
-      pageTargets.push(id);
     }
     const preset=spec.preset||'';
     if(preset&&!['maintenance'].includes(preset))throw Error('Неизвестный профиль: '+preset+'. Перечислите нужные объекты и поля.');
@@ -309,7 +311,6 @@ const StudioAssistantTools = (() => {
             if(options.length)push('add_enum_options','Варианты «'+current.label+'» · '+options.join(', '),{classId:m.id,fieldId:field.id,options});
           }
         }
-        pageTargets.push(m.id);
       }
       for(const [classId,targetId,fieldId,label] of [['RepairRequest','Equipment','equipment_id','Оборудование'],['WorkOrder','RepairRequest','request_id','Заявка']]){
         const c=draft.classes.find(c=>c.id===classId),target=draft.classes.find(c=>c.id===targetId);
@@ -380,7 +381,6 @@ const StudioAssistantTools = (() => {
       StudioAssistantAutomation.plan(draft,spec,push);
       for(const w of spec.workflows||[]){
         const flow=draft.workflows.find(f=>f.id===w.id);
-        if(!pageTargets.includes(flow.classId))pageTargets.push(flow.classId);
         for(const card of Pages.list(draft).filter(p=>p.cls===flow.classId&&p.kind==='card'&&p.root)){
           const nodes=[];
           function visit(n){nodes.push(n);(n.children||[]).forEach(visit);}
@@ -393,10 +393,10 @@ const StudioAssistantTools = (() => {
         }
       }
     }
-    for(const id of pageTargets){
-      const c=draft.classes.find(c=>c.id===id);
-      const kinds=['list','card'].filter(kind=>!Pages.list(draft).some(p=>p.cls===id&&p.kind===kind));
-      if(kinds.length)push('create_views',kinds.map(k=>k==='list'?'Реестр':'Карточка').join(' и ')+' · '+c.name,{classId:id,kinds});
+    if(spec.screens?.length||spec.referenceChecks?.length||spec.schedules?.length){
+      const invalid=StudioAgentContract.validate(spec);
+      if(invalid.length)throw Error(invalid.map(e=>e.path+' · '+e.message).join('\n'));
+      StudioAssistantScreens.plan(draft,spec,push);
     }
     if(spec.sla){
       const hours=spec.sla.hours;
@@ -413,10 +413,21 @@ const StudioAssistantTools = (() => {
       }
       if(previous!==hours)push('set_sla','SLA · '+flow.name+' / '+state.name+qualifier+' · '+(previous?previous+' ч':'не задан')+' → '+hours+' ч',{flowId:flow.id,stateId:state.id,hours,...(when?{when}:{})});
     }
-    if(!ops.length||!draft.classes.length&&!spec.tasks?.length)throw Error(entities.length||preset||spec.sla||roles.length||spec.tasks?.length||spec.workflows?.length||spec.permissions?.length?'Все запрошенные изменения уже есть в черновике.':'Какие объекты и поля нужны? Например: «Создай приложение „Склад“. Объект Материалы: название, количество (число). Объект Склады: адрес». Для типового сценария напишите «Создай ТОиР».');
+    if(!ops.length){
+      if(!specification&&!entities.length&&!preset&&!spec.sla&&!roles.length){
+        if(notes)throw Error('Для разбора этого ТЗ выберите онлайн-помощника. Встроенный планировщик распознаёт явно перечисленные объекты и поля.');
+        throw Error('Какие объекты и поля нужны? Например: «Объект Материалы: название, количество (число)».');
+      }
+      const unchanged=Error('Все запрошенные изменения уже есть в черновике.');
+      unchanged.code='studio_no_changes';
+      throw unchanged;
+    }
     if(!specification&&!preset&&!spec.sla)warnings.push('Локальный разбор учитывает перечисленные объекты, поля и роли. Сверьте остальные требования ТЗ с составом предложения перед применением.');
     const errors=issues(draft);
     if(errors.length)throw Error(errors.slice(0,4).map(e=>e.path+' · '+e.message).join('\n'));
+    for(const step of spec.manualSteps||[]){
+      warnings.push(step.requirement+' · '+step.editor+' · '+step.action);
+    }
     const diff=manifestDiff(model,draft);
     const result={mode:'extend',contextId,appName:appName||'Текущий проект',baseVersion:revision(model),operations:ops,diff,warnings,summary:'Изменения черновика · '+draft.classes.length+' кл. · '+draft.pages.length+' стр. · '+(draft.workflows||[]).length+' проц. · '+TaskRunner.definitions(draft).length+' зад.'};
     result.id=proposalId(result);return result;

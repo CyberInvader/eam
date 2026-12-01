@@ -676,7 +676,7 @@ const Pages = (() => {
     },
     template:`<div class="pv-stage" tabindex="-1" :class="['density-'+page.density,'accent-'+page.accent]" :style="{'--pv-radius':page.radius+'px'}">
       <p v-if="!accessible" class="pv-muted">Страница недоступна для роли «{{role}}».</p><template v-else>
-      <details v-if="!design&&parameterFields.length" class="pv-parameters"><summary>Параметры</summary><div class="pv-fields"><label v-for="f in parameterFields" :key="f.key">{{f.key}}<input v-if="f.type==='boolean'" type="checkbox" :checked="parameters[f.key]" @change="setParameter(f,$event)"><input v-else :type="f.type==='number'?'number':'text'" :value="parameters[f.key]" @input="setParameter(f,$event)"></label><button type="button" class="plain" :disabled="!Object.keys(parameterValues).length" @click="resetParameters">Сбросить параметры</button></div></details>
+      <details v-if="!design&&parameterFields.length" class="pv-parameters"><summary>Параметры</summary><div class="pv-fields"><label v-for="f in parameterFields" :key="f.key">{{page.paramLabels?.[f.key]||f.key}}<input v-if="f.type==='boolean'" type="checkbox" :checked="parameters[f.key]" @change="setParameter(f,$event)"><input v-else :type="f.type==='number'?'number':'text'" :value="parameters[f.key]" @input="setParameter(f,$event)"></label><button type="button" class="plain" :disabled="!Object.keys(parameterValues).length" @click="resetParameters">Сбросить параметры</button></div></details>
       <label v-if="['card','wizard'].includes(page.kind)&&!design&&main" class="pv-record">Объект<select :value="main.record?.id||''" @change="select('main',$event.target.value)"><option v-if="main.perms.create" value="">Новый объект</option><option v-for="r in main.rows" :key="r.id" :value="r.id">{{r.id}}</option></select></label>
       <view-node :n="page.root" :scope="scope"/>
       <div v-if="pending" class="pv-feedback"><b>Подтвердите действие «{{pending.title}}».</b><button class="plain" @click="pending=null">Отмена</button><button class="primary" @click="fire(pending,true)">Подтвердить</button></div>
@@ -1034,7 +1034,7 @@ const Pages = (() => {
         this.mutate(p=>{p.params={...p.params,[key]:value};});this.paramKey='';this.paramValue='';this.paramType='string';this.paramError='';
       },
       editParam(key,val){this.paramKey=key;this.paramValue=String(val);this.paramType=typeof val;},
-      removeParam(key){this.mutate(p=>{const params={...p.params};delete params[key];p.params=params;});},
+      removeParam(key){this.mutate(p=>{const params={...p.params};delete params[key];p.params=params;if(p.paramLabels)delete p.paramLabels[key];});},
       isInput:input
     },
     template:`<section class="page-workshop" @keydown="shortcuts">

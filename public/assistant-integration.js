@@ -7,6 +7,7 @@ const StudioAssistantIntegration = {
     if(specification){
       const errors=StudioAgentContract.validate(specification);
       if(errors.length)throw Error(errors.map(x=>x.path+' · '+x.message).join('\n'));
+      if(specification.clarification)return StudioAgentContract.question(specification);
     }
     const proposal=StudioAssistantTools.propose({...input,specification});
     const draft=StudioAssistantTools.materialize(proposal,{model:input.model,contextId:input.contextId});
@@ -21,11 +22,10 @@ const StudioAssistantIntegration = {
     const input={...data,model:project.draft,appName:space.app,projectId:id,contextId:id};
     if(!this.editable)throw Error('Откройте окружение dev для работы с черновиком.');
     if(this.assistantMode==='live'){
-      return StudioCloudChat.plan(input,(spec,revision)=>{
+      return StudioCloudChat.plan(input,spec=>this.makeAssistantPlan(input,spec),revision=>{
         this.assistantContext(id);
         if(!this.editable||revision!==StudioAssistantTools.revision(this.p.draft))
           throw Error('Черновик изменился. Повторите запрос в актуальном проекте.');
-        return this.makeAssistantPlan(input,spec);
       });
     }
     if(this.assistantMode==='file'){
@@ -55,7 +55,7 @@ const StudioAssistantIntegration = {
       if(req.revision!==StudioAssistantTools.revision(project.draft))throw Error('Модель изменилась после отправки запроса. Передайте в ChatGPT актуальную версию.');
       const input={contextId:space.id,model:project.draft,appName:space.app,prompt:req.prompt,requirements:req.requirements};
       const p=this.makeAssistantPlan(input,job.response.specification);
-      this.$refs.assistantChat.receiveExternal({...p,providerLabel:job.source==='file'?'ChatGPT через файл':'Внешний агент · MCP',prompt:req.prompt,summary:job.response.summary||p.summary});
+      this.$refs.assistantChat.receiveExternal({...p,providerLabel:job.source==='file'?'ChatGPT через файл':'Внешний агент · MCP',prompt:req.prompt,requirements:req.requirements,projectId:space.id,summary:job.response.summary||p.summary});
     }catch(e){this.notify(e.message);}
   },
   applyAssistant(proposal){
@@ -83,7 +83,7 @@ const StudioAssistantIntegration = {
     dev.m=EAM.copy(project.draft);
     for(const cls of dev.m.classes)dev.rows[cls.id]??=[];
     dev.previewDraft=true;
-    this.go('runtime');this.runtimePages=true;this.roleChange(this.role);this.syncAddress();
+    this.openRuntimeHome();
   },
   openAssistantTarget(result){this.assistantContext(result.projectId);this.go('overview');}
 };

@@ -99,6 +99,8 @@ const WorkflowEngine = (() => {
     for(const t of flow.transitions){
       if(!states.has(t.from)||!states.has(t.to)||t.from===t.to)throw Error('Переход «'+t.name+'» должен соединять два разных состояния.');
       for(const r of [t.role,t.approver])if(r&&!roles(model).includes(r))throw Error('В переходе «'+t.name+'» указана неизвестная роль.');
+      if(t.requiredFields!=null&&(!Array.isArray(t.requiredFields)||new Set(t.requiredFields).size!==t.requiredFields.length||t.requiredFields.some(k=>!names.includes(k))))
+        throw Error('Проверьте обязательные поля перехода «'+t.name+'».');
       if(t.guard)Rules.inspect(t.guard,names);
       if(t.when){
         if(!field(model,cls,t.when.field)||!['equals','different','filled','empty'].includes(t.when.op))throw Error('Проверьте условие перехода «'+t.name+'».');
@@ -150,8 +152,14 @@ const WorkflowEngine = (() => {
     if(!cls.perms[role]?.update||!ObjectStore.canRead(model,cls,role,row))return 'Для перехода требуется доступ на изменение записи.';
     if(t.role&&t.role!==role)return 'Для перехода нужна роль «'+t.role+'».';
     if(t.approver&&t.approver!==approvalRole&&decision(row,t)?.verdict!=='approve')return 'Требуется согласование роли «'+t.approver+'».';
-    if(sourceCondition)return '';
     try{
+      const missing=[];
+      for(const key of t.requiredFields||[]){
+        assertReadable(model,cls,row,role,key);
+        if(row.data[key]==null||String(row.data[key]).trim()==='') missing.push(cls.attrs.find(a=>a.field===key).label);
+      }
+      if(missing.length)return cls.name+' · заполните поля: '+missing.join(', ')+'.';
+      if(sourceCondition)return '';
       if(t.when){
         assertReadable(model,cls,row,role,t.when.field);
         const value=row.data[t.when.field],expected=constant(field(model,cls,t.when.field),t.when.value);
@@ -662,8 +670,9 @@ const WorkflowStudio = {
             <div v-if="draft&&editable" :key="edge.id" class="wf-edge-fields"><label>Подпись действия<input required v-model.trim="edge.name"></label>
         <div class="inputs"><label>Из состояния<select v-model="edge.from"><option v-for="s in draft.states" :value="s.id">{{s.name}}</option></select></label>
         <label>В состояние<select v-model="edge.to"><option v-for="s in draft.states" :value="s.id">{{s.name}}</option></select></label></div>
-        <details class="wf-condition" :open="!!(edge.role||edge.approver||edge.guard||edge.when)"><summary>Условия и роли</summary><div class="wf-action-fields"><div class="inputs"><label>Исполнитель перехода<select v-model="edge.role"><option :value="undefined">Любая роль с правом изменения</option><option v-for="r in roles" :value="r">{{r}}</option></select></label>
+        <details class="wf-condition" :open="!!(edge.role||edge.approver||edge.guard||edge.when||edge.requiredFields?.length)"><summary>Условия и роли</summary><div class="wf-action-fields"><div class="inputs"><label>Исполнитель перехода<select v-model="edge.role"><option :value="undefined">Любая роль с правом изменения</option><option v-for="r in roles" :value="r">{{r}}</option></select></label>
         <label>Требуется согласование<select v-model="edge.approver"><option :value="undefined">Без согласования</option><option v-for="r in roles" :value="r">{{r}}</option></select></label></div>
+        <label>Обязательные поля перед переходом<select multiple @change="edge.requiredFields=Array.from($event.target.selectedOptions,o=>o.value)"><option v-for="f in fields" :value="f.field" :selected="edge.requiredFields?.includes(f.field)">{{f.label}}</option></select></label>
         <label>Условие перехода<select :value="edge.when?'form':edge.guard!=null?'cel':''" @change="changeCondition(edge,$event.target.value)"><option value="">Всегда</option><option value="form">Проверка поля</option><option value="cel">Выражение CEL</option></select></label>
         <div v-if="edge.when" class="inputs"><label>Поле условия<select v-model="edge.when.field" @change="edge.when.value=''"><option v-for="f in fields" :value="f.field">{{f.label}}</option></select></label>
           <label>Проверка<select v-model="edge.when.op"><option value="filled">Заполнено</option><option value="empty">Пусто</option><option value="equals">Равно</option><option value="different">Отличается</option></select></label>
@@ -707,7 +716,7 @@ const WorkflowStudio = {
             </div>
             <template v-else><dl class="wf-details"><dt>Из состояния</dt><dd>{{stageName(edge.from)}}</dd><dt>В состояние</dt><dd>{{stageName(edge.to)}}</dd>
               <dt>Исполнитель</dt><dd>{{edge.role||'Любая роль с правом изменения'}}</dd><dt>Согласование</dt><dd>{{edge.approver||'Без согласования'}}</dd>
-              <dt>Условие</dt><dd>{{edge.guard||(edge.when?(schema(cls,edge.when.field)?.name||edge.when.field)+' · '+({filled:'Заполнено',empty:'Пусто',equals:'Равно',different:'Отличается'}[edge.when.op])+' '+(edge.when.value??''):'Всегда')}}</dd></dl>
+              <template v-if="edge.requiredFields?.length"><dt>Обязательные поля</dt><dd>{{fields.filter(f=>edge.requiredFields.includes(f.field)).map(f=>f.label).join(', ')}}</dd></template><dt>Условие</dt><dd>{{edge.guard||(edge.when?(schema(cls,edge.when.field)?.name||edge.when.field)+' · '+({filled:'Заполнено',empty:'Пусто',equals:'Равно',different:'Отличается'}[edge.when.op])+' '+(edge.when.value??''):'Всегда')}}</dd></dl>
               <div v-if="edge.actions?.length" class="wf-related"><h4>Действия при переходе</h4><p v-for="(a,i) in edge.actions" :key="i">{{actionCaption(a)}}</p></div></template>
           </template>
         </section>

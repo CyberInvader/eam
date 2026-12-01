@@ -30,11 +30,12 @@ async function acceptance(){
   assert.equal(JSON.stringify(app.state.spaces),spaces);
   app.openAssistantRuntime(result);
   assert.equal(app.page,'runtime');assert.equal(app.ctx.id,source);assert.equal(app.env,'dev');
-  assert.equal(app.runtimePages,true);assert.ok(app.activePage);
-  assert.equal(app.m.classes.length,3);assert.equal(app.m.pages.length,6);
+  assert.equal(app.runtimePages,false);assert.equal(app.activePage,undefined);
+  assert.equal(app.c.id,'Equipment');assert.ok(app.perms.read);
+  assert.equal(app.m.classes.length,3);assert.equal(app.m.pages.length,0);
   assert.equal(app.p.envs.stage.m.classes.length,0);assert.equal(app.p.envs.prod.m.classes.length,0);
   assert(app.m.workflows[0].states.some(s=>s.slaRules?.some(r=>r.hours===4)));
-  app.go('publish');publish(app,'stage');assert.equal(app.p.envs.stage.m.pages.length,6);
+  app.go('publish');publish(app,'stage');assert.equal(app.p.envs.stage.m.pages.length,0);
   app.switchProject('airport');
   app.assistantMode='demo';
   const before=JSON.parse(JSON.stringify(app.p));
@@ -46,6 +47,8 @@ async function acceptance(){
   app.applyAssistant(plan);
   assert(app.m.classes.some(c=>c.name==='Замеры вибрации'));
   assert.equal(JSON.stringify(app.m.workflows),JSON.stringify(before.draft.workflows));
+  assert.equal(JSON.stringify(app.m.pages),JSON.stringify(before.draft.pages));
+  assert.equal(JSON.stringify(app.m.navigation),JSON.stringify(before.draft.navigation));
   assert.equal(JSON.stringify(app.p.envs),JSON.stringify(before.envs));
   assert.equal(JSON.stringify(app.p.releases),JSON.stringify(before.releases));
   assert.equal(JSON.stringify(app.state.spaces),spaces);

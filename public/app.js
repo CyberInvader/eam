@@ -73,15 +73,16 @@ const app=createApp({
    const project=state.projects[state.context],model=runtime||env!=='dev'?project.envs[env].m:project.draft;
    const role=ApplicationSettings.roles(model)[0];
    const studioView=studioSections.find(n=>n.id===query.get('view'))?.id||'overview';
-   return {state,theme:Theme.current(),studioGroups,utilityNav,commandQuery:'',commandIndex:0,entryErrors:[],subjectId:'',runtimePages:runtime,runtimePageId:runtime?query.get('page')||'':'',apiBody:'{}',apiRecord:'',comment:'',nav,types:EAM.types,system:EAM.system,page:runtime?'runtime':editor?'objects':studioView,runtimeReport:false,env,target:'stage',tableId:model.tables[0]?.id||'',classId:editor?.cls.id||model.classes[0]?.id||'',dataTab:'Таблицы',tableQuery:'',objTab:editor?.tab||'Атрибуты',role,step:1,reportIdx:0,menu:false,modal:'',buf:{},error:'',msg:'',timer:0,search:'',apiTab:'JSON Schema',apiResponse:null,apiAction:'list',selectedId:'',draftNote:'',assistantMode:'live',recordListMode:'Список'}},
+   return {state,theme:Theme.current(),studioGroups,utilityNav,commandQuery:'',commandIndex:0,entryErrors:[],subjectId:'',runtimePages:runtime&&Pages.list(model).length>0&&(model.navigation?.mode!=='registry'||!!query.get('page')),runtimePageId:runtime?query.get('page')||'':'',apiBody:'{}',apiRecord:'',comment:'',nav,types:EAM.types,system:EAM.system,page:runtime?'runtime':editor?'objects':studioView,runtimeReport:false,env,target:'stage',tableId:model.tables[0]?.id||'',classId:editor?.cls.id||model.classes[0]?.id||'',dataTab:'Таблицы',tableQuery:'',objTab:editor?.tab||'Атрибуты',role,step:1,reportIdx:0,menu:false,modal:'',buf:{},error:'',msg:'',timer:0,search:'',apiTab:'JSON Schema',apiResponse:null,apiAction:'list',selectedId:'',draftNote:'',assistantMode:'live',recordListMode:'Список'}},
  computed:{
  roles(){return ApplicationSettings.roles(this.m)},
  flow(){return WorkflowEngine.forClass(this.m,this.c)},
  airport(){return this.ctx?.template==='airport'},
- navigationPages(){return this.m.navigation?.mode==='pages'?ApplicationSettings.pages(this.m).filter(p=>{
+ visibleRuntimePages(){return ApplicationSettings.pages(this.m).filter(p=>{
    const cls=this.m.classes.find(c=>c.id===p.cls);
    return cls?.perms[this.role]?.read&&this.allowClass(cls)&&(!p.roles?.length||p.roles.includes(this.role));
- }):[]},
+ })},
+ navigationPages(){return this.m.navigation?.mode==='pages'?this.visibleRuntimePages:[]},
  activePage(){return this.navigationPages.find(p=>p.id===this.runtimePageId)||this.navigationPages.find(p=>p.id===this.m.navigation?.home)||this.navigationPages[0]},
  p(){return this.state.projects[this.state.context]}, ctx(){return this.state.spaces.find(c=>c.id===this.state.context)},
  studio(){return this.page!=='runtime'},editable(){return this.studio&&this.env==='dev'},installed(){return this.p.envs[this.env]},
@@ -111,7 +112,7 @@ const app=createApp({
  },
  api(){const cls=this.c,sch=EAM.schema(this.m,cls);if(this.apiTab==='JSON Schema')return JSON.stringify(sch,null,2);if(this.apiTab==='GraphQL')return 'type '+cls.id+' {\n  id: ID!\n'+cls.attrs.map(a=>'  '+a.field+': '+({integer:'Int',number:'Float',boolean:'Boolean'}[sch.properties[a.field].type]||'String')+(a.required?'!':'')).join('\n')+'\n}';return 'GET    /api/v1/bo/'+cls.id+'\nPOST   /api/v1/bo/'+cls.id+'\nGET    /api/v1/bo/'+cls.id+'/{id}\nPATCH  /api/v1/bo/'+cls.id+'/{id}\nGET    /api/v1/bo/'+cls.id+'/$schema\nGET    /api/v1/bo/'+cls.id+'/{id}/$form\nGET    /api/v1/bo/'+cls.id+'/{id}/history\nPOST   /api/v1/bo/'+cls.id+'/query\nPOST   /api/v1/bo/'+cls.id+'/bulk\nPOST   /api/v1/bo/'+cls.id+'/{id}/transitions/{transition}';}
  },
- mounted(){window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});window.addEventListener('keydown',this.globalKey);this.setWindowTitle();},
+ mounted(){if(!this.studio)this.roleChange(this.role);window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});window.addEventListener('keydown',this.globalKey);this.setWindowTitle();},
  beforeUnmount(){window.removeEventListener('keydown',this.globalKey);},
  watch:{page(){this.setWindowTitle()},'ctx.app'(){this.setWindowTitle()},modal(value,old){
    if(!old&&value)this._focusReturn=document.activeElement;
@@ -215,9 +216,15 @@ const app=createApp({
  pageFeature(key,role){return TenantAdmin.enabled(this.p,this.env,role||this.role,key,role===this.role?(this.subjectId||undefined):undefined)},
  feature(key){return TenantAdmin.enabled(this.p,this.env,this.role,key,this.subjectId||undefined)},
  allowClass(cls){return !!cls&&(!cls.feature||this.feature(cls.feature))},
- runtime(){if(this.env==='dev')this.env=this.target;this.go('runtime');this.runtimePages=true;this.roleChange(this.role)},
+ openRuntimeHome(){
+   this.runtimePageId='';this.go('runtime');this.roleChange(this.role);
+   this.runtimePages=this.m.navigation?.mode!=='registry'&&this.visibleRuntimePages.length>0;
+   this.syncAddress();
+ },
+ runtime(){if(this.env==='dev')this.env=this.target;this.openRuntimeHome()},
  roleChange(role){this.role=this.roles.includes(role)?role:this.roles[0];role=this.role;this.selectedId='';this.modal='';this.apiResponse=null;
    if(!this.c?.perms[role]?.read||!this.allowClass(this.c))this.classId=this.m.classes.find(c=>c.perms[role]?.read&&this.allowClass(c))?.id||this.c?.id||'';
+   if(!this.studio&&this.runtimePages&&!this.visibleRuntimePages.length)this.runtimePages=false;
    if(!this.feature('reports'))this.runtimeReport=false;
  },
  assumeRole(role,user){this.subjectId=user;this.runtime();this.roleChange(role)},

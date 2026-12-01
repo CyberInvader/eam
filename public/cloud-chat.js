@@ -12,7 +12,7 @@ const StudioCloudChat=(()=>{
    meta.tables=(model.tables||[]).map(t=>({id:t.id,name:t.name,fields:(t.fields||[]).map(f=>({id:f.id,name:f.label||f.name,type:f.type})),indexes:t.indexes}));
    meta.relations=model.relations||[];
    meta.pages=(model.pages||[]).map(p=>({id:p.id,name:p.name||p.title,kind:p.kind,cls:p.cls,
-     route:p.route,roles:p.roles,sources:p.sources,params:p.params,components:p.root}));
+     route:p.route,roles:p.roles,sources:p.sources,params:p.params,paramLabels:p.paramLabels,components:p.root}));
    meta.reports=model.reports||[];
    meta.navigation=model.navigation;
    return meta;
@@ -42,17 +42,27 @@ const StudioCloudChat=(()=>{
      throw Error('Ответ модели прервался. Повторите сообщение.');
    }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
  }
- async function plan(input,build){
+ async function plan(input,build,checkCurrent){
    const revision=StudioAssistantTools.revision(input.model);
    let feedback='';
    for(let attempt=0;attempt<2;attempt++){
      const result=await request(input,revision,feedback);
+     checkCurrent?.(revision);
      if(!result.specification)return {kind:'answer',text:result.text,providerLabel:'OpenAI · онлайн'};
      if(StudioAssistantTools.revision(input.model)!==revision)throw Error('Черновик изменился. Повторите запрос.');
      try{
+       if(result.specification.clarification){
+         const errors=StudioAgentContract.validate(result.specification);
+         if(errors.length)throw Error(errors.map(e=>e.path+' · '+e.message).join('\n'));
+         return {...StudioAgentContract.question(result.specification),providerLabel:'OpenAI · онлайн'};
+       }
        const proposal=build(result.specification,revision);
        return {...proposal,summary:result.text||proposal.summary,providerLabel:'OpenAI · онлайн'};
      }catch(error){
+       if(error.code==='studio_no_changes'){
+         const steps=(result.specification.manualSteps||[]).map(s=>s.requirement+' · '+s.editor+' · '+s.action);
+         return {kind:'answer',text:[error.message,...steps].join('\n'),providerLabel:'OpenAI · онлайн'};
+       }
        if(attempt===1||input.signal?.aborted)throw error;
        feedback=JSON.stringify({error:error.message,specification:result.specification}).slice(0,14000);
        input.onProgress?.({type:'reset',text:'Исправляю план по результату проверки Studio…'});

@@ -1,6 +1,687 @@
 {
   "type": "object",
   "properties": {
+    "screens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "entity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "custom",
+              "dashboard",
+              "wizard"
+            ]
+          },
+          "home": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "maxItems": 16
+          },
+          "density": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "compact"
+            ]
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "label"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 16
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "bo",
+                    "report",
+                    "task"
+                  ]
+                },
+                "entity": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "report": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "task": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                },
+                "link": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                    },
+                    "from": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "to": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "match": {
+                      "type": "string",
+                      "enum": [
+                        "selected",
+                        "all"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "maxItems": 32
+                },
+                "sort": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "equals",
+                          "different",
+                          "filled",
+                          "empty",
+                          "gte",
+                          "lte",
+                          "month"
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "param": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "op"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 8
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 24
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                },
+                "parent": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                },
+                "before": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "Section",
+                    "Split",
+                    "Grid",
+                    "Sidebar",
+                    "Tabs",
+                    "Card",
+                    "Table",
+                    "Tree",
+                    "Timeline",
+                    "Kanban",
+                    "KPI",
+                    "Chart",
+                    "Report",
+                    "Detail",
+                    "Status",
+                    "Transitions",
+                    "Approval",
+                    "History",
+                    "AutoForm",
+                    "Input",
+                    "Number",
+                    "Select",
+                    "Checkbox",
+                    "Text",
+                    "Date",
+                    "DateTime",
+                    "Lookup",
+                    "Button"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "maxItems": 32
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "report": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "detail",
+                    "edit",
+                    "create",
+                    "save",
+                    "transition",
+                    "task",
+                    "navigate",
+                    "export"
+                  ]
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "createEntity": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "seed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 24
+                },
+                "optionsSource": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "optionLabel": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "optionValue": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "variant": {
+                  "type": "string",
+                  "enum": [
+                    "accent",
+                    "plain"
+                  ]
+                },
+                "visibleIf": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "enabledIf": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "visibleWhen": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "equals",
+                        "different",
+                        "filled",
+                        "empty",
+                        "gte",
+                        "lte",
+                        "month"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    },
+                    "param": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "op"
+                  ],
+                  "additionalProperties": false
+                },
+                "enabledWhen": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "equals",
+                        "different",
+                        "filled",
+                        "empty",
+                        "gte",
+                        "lte",
+                        "month"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    },
+                    "param": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "op"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 80
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "entity"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 16
+    },
+    "referenceChecks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "relatedField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "localField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "equals": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "entity",
+          "field",
+          "relatedField",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 40
+    },
+    "schedules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "planField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "dateField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "dueField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "frequencyField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "runAs": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "intervals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "option": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "days",
+                    "months"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3650
+                }
+              },
+              "required": [
+                "option",
+                "unit",
+                "count"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 40
+          }
+        },
+        "required": [
+          "entity",
+          "planField",
+          "dateField",
+          "dueField",
+          "frequencyField",
+          "runAs",
+          "intervals"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 24
+    },
+    "clarification": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
+    },
     "mode": {
       "type": "string",
       "enum": [
@@ -80,6 +761,42 @@
         "additionalProperties": false
       },
       "maxItems": 24
+    },
+    "manualSteps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "requirement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "editor": {
+            "type": "string",
+            "enum": [
+              "Бизнес-объекты",
+              "Конструктор страниц",
+              "Процессы",
+              "Задачи",
+              "Отчёты",
+              "Данные Runtime"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "requirement",
+          "editor",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 40
     },
     "workflows": {
       "type": "array",
@@ -214,6 +931,54 @@
                     "op"
                   ],
                   "additionalProperties": false
+                },
+                "requiredFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "maxItems": 32
+                },
+                "syncStates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "entity": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "link": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "direction": {
+                        "type": "string",
+                        "enum": [
+                          "in",
+                          "out"
+                        ]
+                      },
+                      "state": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                      }
+                    },
+                    "required": [
+                      "entity",
+                      "link",
+                      "direction",
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 16
                 },
                 "runTasks": {
                   "type": "array",

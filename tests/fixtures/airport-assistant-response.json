@@ -1,0 +1,601 @@
+{
+  "mode": "extend",
+  "roles": ["Диспетчер", "Механик", "Мастер участка"],
+  "entities": [
+    {"name":"Места установки","fields":[{"name":"Место","type":"string"},{"name":"Код места","type":"string"}]},
+    {"name":"Активы терминала","fields":[{"name":"Наименование","type":"string"},{"name":"Инвентарный номер","type":"string"},{"name":"Категория","type":"string"},{"name":"Состояние","type":"string"}]},
+    {"name":"Планы обслуживания","fields":[{"name":"Работа","type":"string"},{"name":"Периодичность","type":"enum","options":["Ежедневно","Еженедельно","Ежемесячно"]},{"name":"Следующее ТО","type":"date"}]},
+    {"name":"Осмотры","fields":[{"name":"Проверка","type":"string"},{"name":"Дата","type":"date"},{"name":"Исполнитель","type":"string"},{"name":"Результат","type":"enum","options":["Исправно","Дефект"]},{"name":"Наблюдение","type":"string"}]},
+    {"name":"Заявки на обслуживание","fields":[{"name":"Тема","type":"string"},{"name":"Время регистрации","type":"datetime"},{"name":"Канал","type":"string"},{"name":"Описание","type":"string"}]},
+    {"name":"Наряды","fields":[{"name":"Наименование работ","type":"string"},{"name":"Исполнитель","type":"string"},{"name":"Причина","type":"string"},{"name":"Материалы","type":"string"},{"name":"Результат работ","type":"string"}]},
+    {"name":"Контроль точности","fields":[{"name":"Проверка","type":"string"},{"name":"Дата","type":"date"},{"name":"Контрольная масса","type":"decimal"},{"name":"Показание","type":"decimal"},{"name":"Заключение","type":"string"},{"name":"Следующий контроль","type":"date"}]}
+  ],
+  "relations":[
+    {"from":"Места установки","to":"Места установки","field":"Родительское место"},
+    {"from":"Активы терминала","to":"Места установки","field":"Место установки"},
+    {"from":"Планы обслуживания","to":"Активы терминала","field":"Актив"},
+    {"from":"Осмотры","to":"Активы терминала","field":"Актив"},
+    {"from":"Осмотры","to":"Планы обслуживания","field":"План"},
+    {"from":"Заявки на обслуживание","to":"Активы терминала","field":"Актив"},
+    {"from":"Заявки на обслуживание","to":"Осмотры","field":"Осмотр с дефектом"},
+    {"from":"Наряды","to":"Заявки на обслуживание","field":"Заявка"},
+    {"from":"Контроль точности","to":"Активы терминала","field":"Весы"}
+  ],
+  "permissions":[
+    {"entity":"Заявки на обслуживание","role":"Диспетчер","read":true,"create":true,"update":true},
+    {"entity":"Заявки на обслуживание","role":"Мастер участка","read":true,"update":true},
+    {"entity":"Наряды","role":"Диспетчер","read":true,"create":true,"update":true},
+    {"entity":"Наряды","role":"Механик","read":true,"update":true},
+    {"entity":"Активы терминала","role":"Диспетчер","read":true},
+    {"entity":"Активы терминала","role":"Механик","read":true},
+    {"entity":"Места установки","role":"Диспетчер","read":true},
+    {"entity":"Осмотры","role":"Механик","read":true,"create":true,"update":true},
+    {"entity":"Осмотры","role":"Диспетчер","read":true},
+    {"entity":"Осмотры","role":"Мастер участка","read":true},
+    {"entity":"Планы обслуживания","role":"Механик","read":true},
+    {"entity":"Контроль точности","role":"Механик","read":true,"create":true,"update":true},
+    {"entity":"Активы терминала","role":"Мастер участка","read":true},
+    {"entity":"Планы обслуживания","role":"Мастер участка","read":true,"update":true},
+    {"entity":"Планы обслуживания","role":"Диспетчер","read":true},
+    {"entity":"Места установки","role":"Механик","read":true},
+    {"entity":"Места установки","role":"Мастер участка","read":true},
+    {"entity":"Наряды","role":"Мастер участка","read":true,"update":true}
+  ],
+  "workflows":[{"id":"repair","name":"Устранение дефекта","entity":"Заявки на обслуживание","initial":"registered",
+    "states":[{"id":"registered","name":"Зарегистрирована"},{"id":"assigned","name":"Назначена"},{"id":"work","name":"В работе"},{"id":"closed","name":"Закрыта"}],
+    "transitions":[{"id":"assign","name":"Назначить","from":"registered","to":"assigned","role":"Диспетчер","runTasks":[{"task":"create_order","mappings":[{"to":"subject","source":"field","field":"Тема"}]}]},
+      {"id":"start","name":"Начать работу","from":"assigned","to":"work","role":"Мастер участка","syncStates":[{"entity":"Наряды","link":"Заявка","direction":"in","state":"work"}]},{"id":"close","name":"Закрыть","from":"work","to":"closed","role":"Диспетчер","syncStates":[{"entity":"Наряды","link":"Заявка","direction":"in","state":"closed"}]}]},
+    {"id":"order-cycle","name":"Исполнение наряда","entity":"Наряды","initial":"assigned",
+    "states":[{"id":"assigned","name":"Назначен"},{"id":"work","name":"В работе"},{"id":"closed","name":"Закрыт"}],
+    "transitions":[{"id":"start-order","name":"Принять в работу","from":"assigned","to":"work","role":"Мастер участка"},
+    {"id":"close-order","name":"Завершить","from":"work","to":"closed","role":"Диспетчер","requiredFields":["Исполнитель","Причина","Материалы","Результат работ"]}]}],
+  "tasks":[{"id":"create_order","name":"Создать наряд по заявке","inputClass":"Заявки на обслуживание","roles":["Диспетчер"],
+    "nodes":[{"id":"input","type":"input","title":"Текущая заявка"},{"id":"create","type":"boCreate","title":"Записать наряд","params":{"entity":"Наряды","output":"order_id","bindings":[{"field":"Наименование работ","kind":"input","value":"subject"},{"field":"Заявка","kind":"input","value":"record_id"}]}}],
+    "edges":[{"from":"input","to":"create"}]}],
+  "reports":[{"name":"Осмотры по результату","entity":"Осмотры","field":"Результат"}],
+  "manualSteps": [
+    {"requirement":"АП-03","editor":"Данные Runtime","action":"Загрузить контрольные рабочие записи для приёмки, включая INS-001, REQ-001 и CAL-002."}
+  ],
+  "referenceChecks": [
+    {"entity":"Осмотры","field":"План","relatedField":"Актив","localField":"Актив","message":"План обслуживания относится к другому активу."},
+    {"entity":"Заявки на обслуживание","field":"Осмотр с дефектом","relatedField":"Актив","localField":"Актив","message":"Осмотр относится к другому активу."},
+    {"entity":"Заявки на обслуживание","field":"Осмотр с дефектом","relatedField":"Результат","equals":"Дефект","message":"Для обращения выберите осмотр с дефектом."},
+    {"entity":"Контроль точности","field":"Весы","relatedField":"Категория","equals":"Весы","message":"Для контроля точности выберите весы."}
+  ],
+  "schedules": [
+    {"entity":"Осмотры","planField":"План","dateField":"Дата","dueField":"Следующее ТО","frequencyField":"Периодичность","runAs":"Мастер участка","intervals":[{"option":"Ежедневно","unit":"days","count":1},{"option":"Еженедельно","unit":"days","count":7},{"option":"Ежемесячно","unit":"months","count":1}]}
+  ],
+  "screens": [
+    {
+      "id": "asset-passports",
+      "title": "Паспорта активов",
+      "entity": "Активы терминала",
+      "roles": [
+        "Диспетчер",
+        "Механик",
+        "Мастер участка"
+      ],
+      "home": true,
+      "sources": [
+        {
+          "name": "location",
+          "kind": "bo",
+          "entity": "Места установки",
+          "link": {
+            "source": "main",
+            "to": "id",
+            "from": "Место установки",
+            "match": "selected"
+          }
+        },
+        {
+          "name": "checks",
+          "kind": "bo",
+          "entity": "Осмотры",
+          "link": {
+            "source": "main",
+            "to": "Актив",
+            "from": "id",
+            "match": "selected"
+          },
+          "sort": "Дата",
+          "direction": "desc"
+        },
+        {
+          "name": "requests",
+          "kind": "bo",
+          "entity": "Заявки на обслуживание",
+          "link": {
+            "source": "checks",
+            "to": "Осмотр с дефектом",
+            "from": "id",
+            "match": "selected"
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "layout",
+          "type": "Split",
+          "title": "Выбор оборудования и паспорт"
+        },
+        {
+          "id": "asset-list",
+          "type": "Table",
+          "title": "Выбор актива",
+          "source": "main",
+          "columns": [
+            "Инвентарный номер",
+            "Наименование"
+          ],
+          "parent": "layout"
+        },
+        {
+          "id": "passport",
+          "type": "Section",
+          "title": "Паспорт выбранного актива",
+          "parent": "layout"
+        },
+        {
+          "id": "details",
+          "type": "Detail",
+          "title": "Состояние оборудования",
+          "parent": "passport",
+          "columns": [
+            "Наименование",
+            "Состояние"
+          ]
+        },
+        {
+          "id": "site",
+          "type": "Detail",
+          "title": "Место установки",
+          "source": "location",
+          "parent": "passport",
+          "columns": [
+            "Место",
+            "Код места"
+          ]
+        },
+        {
+          "id": "history",
+          "type": "Table",
+          "title": "Осмотры выбранного актива",
+          "source": "checks",
+          "columns": [
+            "Дата",
+            "Исполнитель",
+            "Результат"
+          ],
+          "parent": "passport"
+        },
+        {
+          "id": "related",
+          "type": "Table",
+          "title": "Обращения по осмотру",
+          "source": "requests",
+          "columns": [
+            "Тема",
+            "Канал"
+          ],
+          "parent": "passport"
+        },
+        {
+          "id": "create-repair",
+          "type": "Button",
+          "title": "Оформить заявку по дефекту",
+          "parent": "passport",
+          "source": "checks",
+          "action": "create",
+          "createEntity": "Заявки на обслуживание",
+          "enabledWhen": {
+            "field": "Результат",
+            "op": "equals",
+            "value": "Дефект"
+          },
+          "seed": [
+            {
+              "from": "id",
+              "to": "Осмотр с дефектом"
+            },
+            {
+              "from": "Актив",
+              "to": "Актив"
+            },
+            {
+              "from": "Проверка",
+              "to": "Тема"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "maintenance-plan",
+      "title": "План ТО",
+      "entity": "Планы обслуживания",
+      "roles": [
+        "Механик",
+        "Мастер участка"
+      ],
+      "sources": [
+        {
+          "name": "inspections",
+          "kind": "bo",
+          "entity": "Осмотры",
+          "link": {
+            "source": "main",
+            "to": "План",
+            "from": "id",
+            "match": "selected"
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "plan-rows",
+          "type": "Table",
+          "title": "Ближайшие работы",
+          "source": "main",
+          "columns": [
+            "Актив",
+            "Работа",
+            "Следующее ТО"
+          ]
+        },
+        {
+          "id": "by-plan",
+          "type": "Table",
+          "title": "Осмотры по выбранному плану",
+          "source": "inspections",
+          "columns": [
+            "Дата",
+            "Результат"
+          ]
+        },
+        {
+          "id": "record-check",
+          "type": "Button",
+          "title": "Записать осмотр по плану",
+          "source": "main",
+          "action": "create",
+          "createEntity": "Осмотры",
+          "seed": [
+            {
+              "from": "id",
+              "to": "План"
+            },
+            {
+              "from": "Актив",
+              "to": "Актив"
+            },
+            {
+              "from": "Работа",
+              "to": "Проверка"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "repair-desk",
+      "title": "Заявки и наряды",
+      "entity": "Заявки на обслуживание",
+      "roles": [
+        "Диспетчер",
+        "Мастер участка"
+      ],
+      "sources": [
+        {
+          "name": "orders",
+          "kind": "bo",
+          "entity": "Наряды",
+          "link": {
+            "source": "main",
+            "to": "Заявка",
+            "from": "id",
+            "match": "selected"
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "split",
+          "type": "Split",
+          "title": "Назначение и выполнение"
+        },
+        {
+          "id": "queue",
+          "type": "Table",
+          "title": "Очередь обращений",
+          "source": "main",
+          "columns": [
+            "Тема",
+            "Актив"
+          ],
+          "parent": "split"
+        },
+        {
+          "id": "work",
+          "type": "Section",
+          "title": "Исполнение заявки",
+          "parent": "split"
+        },
+        {
+          "id": "actions",
+          "type": "Transitions",
+          "title": "Действия по заявке",
+          "parent": "work"
+        },
+        {
+          "id": "orders-table",
+          "type": "Table",
+          "title": "Наряды по заявке",
+          "source": "orders",
+          "columns": [
+            "Наименование работ",
+            "Исполнитель",
+            "Результат работ"
+          ],
+          "parent": "work"
+        }
+      ]
+    },
+    {
+      "id": "serviceability",
+      "title": "Отчёт об исправности",
+      "entity": "Осмотры",
+      "roles": [
+        "Диспетчер",
+        "Мастер участка"
+      ],
+      "kind": "dashboard",
+      "params": [
+        {
+          "key": "month",
+          "label": "Месяц",
+          "value": "2026-11"
+        },
+        {
+          "key": "category",
+          "label": "Категория оборудования",
+          "value": "Электрооборудование"
+        }
+      ],
+      "sources": [
+        {
+          "name": "assets",
+          "kind": "bo",
+          "entity": "Активы терминала",
+          "filters": [
+            {
+              "field": "Категория",
+              "op": "equals",
+              "param": "category"
+            }
+          ]
+        },
+        {
+          "name": "main",
+          "kind": "bo",
+          "entity": "Осмотры",
+          "link": {
+            "source": "assets",
+            "to": "Актив",
+            "from": "id",
+            "match": "all"
+          },
+          "filters": [
+            {
+              "field": "Дата",
+              "op": "month",
+              "param": "month"
+            }
+          ]
+        },
+        {
+          "name": "defects",
+          "kind": "bo",
+          "entity": "Осмотры",
+          "link": {
+            "source": "main",
+            "to": "id",
+            "from": "id",
+            "match": "all"
+          },
+          "filters": [
+            {
+              "field": "Результат",
+              "op": "equals",
+              "value": "Дефект"
+            }
+          ]
+        }
+      ],
+      "components": [
+        {
+          "id": "summary",
+          "type": "Grid",
+          "title": "Результаты за период"
+        },
+        {
+          "id": "total",
+          "type": "KPI",
+          "title": "Проведено осмотров",
+          "parent": "summary",
+          "source": "main"
+        },
+        {
+          "id": "bad",
+          "type": "KPI",
+          "title": "Обнаружено дефектов",
+          "parent": "summary",
+          "source": "defects"
+        },
+        {
+          "id": "outcomes",
+          "type": "Chart",
+          "title": "Распределение результатов",
+          "field": "Результат"
+        },
+        {
+          "id": "log",
+          "type": "Table",
+          "title": "Осмотры за период",
+          "source": "main",
+          "columns": [
+            "Дата",
+            "Актив",
+            "Результат"
+          ]
+        },
+        {
+          "id": "download",
+          "type": "Button",
+          "title": "Скачать результаты в CSV",
+          "action": "export",
+          "source": "main"
+        }
+      ]
+    },
+    {
+      "id": "shift-log",
+      "title": "Сменный журнал",
+      "entity": "Осмотры",
+      "roles": [
+        "Диспетчер",
+        "Механик",
+        "Мастер участка"
+      ],
+      "sources": [
+        {
+          "name": "asset",
+          "kind": "bo",
+          "entity": "Активы терминала",
+          "link": {
+            "source": "main",
+            "from": "Актив",
+            "to": "id"
+          }
+        },
+        {
+          "name": "requests",
+          "kind": "bo",
+          "entity": "Заявки на обслуживание",
+          "link": {
+            "source": "main",
+            "from": "id",
+            "to": "Осмотр с дефектом"
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "inspections",
+          "type": "Table",
+          "title": "Осмотры смены",
+          "source": "main",
+          "columns": [
+            "Дата",
+            "Исполнитель",
+            "Актив",
+            "Результат"
+          ]
+        },
+        {
+          "id": "asset",
+          "type": "Detail",
+          "title": "Паспорт оборудования",
+          "source": "asset",
+          "columns": [
+            "Наименование",
+            "Состояние"
+          ]
+        },
+        {
+          "id": "requests",
+          "type": "Table",
+          "title": "Обращения по осмотру",
+          "source": "requests",
+          "columns": [
+            "Тема",
+            "Канал"
+          ]
+        },
+        {
+          "id": "create-repair",
+          "type": "Button",
+          "title": "Оформить заявку по дефекту",
+          "source": "main",
+          "action": "create",
+          "createEntity": "Заявки на обслуживание",
+          "enabledWhen": {
+            "field": "Результат",
+            "op": "equals",
+            "value": "Дефект"
+          },
+          "seed": [
+            {
+              "from": "id",
+              "to": "Осмотр с дефектом"
+            },
+            {
+              "from": "Актив",
+              "to": "Актив"
+            },
+            {
+              "from": "Проверка",
+              "to": "Тема"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scale-control",
+      "title": "Контроль точности весов",
+      "entity": "Контроль точности",
+      "roles": [
+        "Механик"
+      ],
+      "sources": [
+        {
+          "name": "scale",
+          "kind": "bo",
+          "entity": "Активы терминала",
+          "link": {
+            "source": "main",
+            "from": "Весы",
+            "to": "id"
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "measurements",
+          "type": "Table",
+          "title": "Контрольные измерения",
+          "source": "main",
+          "columns": [
+            "Дата",
+            "Контрольная масса",
+            "Показание",
+            "Заключение",
+            "Следующий контроль"
+          ]
+        },
+        {
+          "id": "scale",
+          "type": "Detail",
+          "title": "Паспорт выбранных весов",
+          "source": "scale",
+          "columns": [
+            "Наименование",
+            "Инвентарный номер",
+            "Место установки"
+          ]
+        }
+      ]
+    }
+  ]
+}

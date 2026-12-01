@@ -137,3 +137,5 @@ html[data-theme] .ach .ach-welcome h2{font:660 clamp(24px,2.5vw,36px)/1.1 var(--
 @media(prefers-reduced-motion:reduce){.ach .ach-thinking i{animation:none;}.ach .ach-send:active:enabled{transform:none;}}
 
 .ach-file-help a {color:var(--sk-cyan);text-underline-offset:2px;}
+
+.ach-answer-choices{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:.65rem}

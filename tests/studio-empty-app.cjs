@@ -22,7 +22,7 @@ function boot(storage = {getItem: () => null, setItem() {}}, browser = {}) {
   const ctx = vm.createContext({
     ...browser, console, URL, URLSearchParams, TextEncoder, Intl, structuredClone,
     crypto: require('node:crypto').webcrypto,
-    document: {documentElement: {dataset: {}}, querySelector: () => null},
+    document: {documentElement: {dataset: {}}, querySelector: () => null, ...browser.document},
     history: {replaceState() {}}, location: new URL('https://studio.example.test/'),
     localStorage: storage, setTimeout: () => 1, clearTimeout,
     matchMedia: () => ({matches: false}), scrollTo() {},
@@ -33,7 +33,7 @@ function boot(storage = {getItem: () => null, setItem() {}}, browser = {}) {
   });
   ctx.window = ctx;
   for (const [,file] of html.matchAll(/<script src="([^"]+\.js)"/g)) {
-    if (!file.startsWith('vendor/')) vm.runInContext(fs.readFileSync(path.join(dist, file), 'utf8'), ctx, {filename:file});
+    if (!file.startsWith('vendor/')) vm.runInContext(fs.readFileSync(path.join(dist, file), 'utf8'), ctx, {filename:file,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER});
   }
   const app = instance(root);
   function editor(name, props = {}) {
@@ -247,5 +247,5 @@ function addWorkflow(editor) {
   return ids;
 }
 
-module.exports = {boot, saveForm, publish};
+module.exports = {boot, instance, saveForm, publish};
 if (require.main === module) acceptance().catch(error => { console.error(error); process.exitCode = 1; });
