@@ -3,15 +3,26 @@ const StudioAssistantLink = (() => {
   const requestsPath='/api/assistant/requests';
   const languages={expectedInputs:[{type:'text',languages:['ru']}],expectedOutputs:[{type:'text',languages:['ru']}]};
   const retryIds=new Map();
-  function metadata(model={}){
+  function metadata(model={}, includeAutomation=true){
     const tables=new Map((model.tables||[]).map(t=>[t.id,new Map((t.fields||[]).map(f=>[f.id,f]))]));
     const text=v=>typeof v==='string'?v:'';
-    return {
+    const projection = {
       entities:(model.classes||[]).map(c=>({id:text(c.id),name:text(c.name),
         fields:(c.attrs||[]).map(a=>{const f=tables.get(c.table)?.get(a.field);return {id:text(a.field),name:text(a.label)||text(f?.name),type:text(f?.type)};})})),
       roles:(model.roles||(typeof EAM!=='undefined'?EAM.roles:[])||[]).filter(r=>typeof r==='string'),workflows:(model.workflows||[]).map(f=>text(f.name)),
       reports:(model.reports||[]).map(r=>text(r.name))
     };
+    if (includeAutomation) {
+      projection.workflows = model.workflows || [];
+      const fields = ['classId','output','recordKey','bindings','field','equals','expression','target','text','flowId'];
+      const definitions = model.task?.flows || (typeof TaskRunner !== 'undefined' ? TaskRunner.definitions(model) : []);
+      projection.tasks = definitions.map(({id,name,inputClass,roles,nodes,edges}) => ({
+        id,name,inputClass,roles,edges,nodes:nodes.map(({id,type,title,params,onError,retries}) => ({
+          id,type,title,onError,retries,params:Object.fromEntries(Object.entries(params || {}).filter(([key]) => fields.includes(key)))
+        }))
+      }));
+    }
+    return projection;
   }
   async function request(url,method='GET',value,signal){
     let result;
@@ -28,7 +39,7 @@ const StudioAssistantLink = (() => {
     return data;
   }
   async function queue({projectId,appName,prompt,requirements='',model,signal}){
-    const description=metadata(model), revision=StudioAssistantTools.revision(model);
+    const description=metadata(model,false), revision=StudioAssistantTools.revision(model);
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>16000)throw Error('Для MCP нужен запрос до 16 000 символов.');
     if(typeof requirements!=='string'||requirements.length>110000)throw Error('Для MCP разделите ТЗ на части до 110 000 символов.');
     if(JSON.stringify(description).length>85000)throw Error('Описание текущей модели превышает лимит MCP. Выберите проект с меньшей моделью.');

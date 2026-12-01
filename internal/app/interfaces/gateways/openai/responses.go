@@ -65,7 +65,7 @@ func (g *Gateway) Stream(ctx context.Context, in dtos.ChatInput, emit dtos.Emit)
 		messages = append(messages, message{m.Role, m.Text})
 	}
 	messages = append(messages, message{"user", string(payload)})
-	body, err := json.Marshal(request{Model: g.model, Instructions: g.instructions, Input: messages, Tools: []tool{{Type: "function", Name: toolName, Description: "Prepare a declarative proposal for the current Studio dev draft. The integrator reviews and applies it.", Parameters: g.schema}}, Stream: true, MaxTokens: 6000})
+	body, err := json.Marshal(request{Model: g.model, Instructions: g.instructions, Input: messages, Tools: []tool{{Type: "function", Name: toolName, Description: "Propose changes in the open Studio dev draft, including custom workflows, executable task graphs, and their bindings. The integrator reviews and applies the proposal.", Parameters: g.schema}}, Stream: true, MaxTokens: 10000})
 	if err != nil {
 		return err
 	}

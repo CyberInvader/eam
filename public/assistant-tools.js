@@ -109,6 +109,24 @@ const StudioAssistantTools = (() => {
         break;
       case 'set_repair_invariant':cls().invariants.push({kind:'cel',field:'title',expr:"priority != 'Высокий' || (has(title) && size(title) >= 8)",message:'Для заявки высокого приоритета опишите проблему хотя бы в 8 символах.'});break;
       case 'create_repair_process':model.workflows.push(approvalFlow(a.approver));break;
+      case 'set_class_access':
+        cls().perms[a.role]={...cls().perms[a.role],...a.changes};break;
+      case 'define_task':
+      case 'define_workflow': {
+        const isTask=op.tool==='define_task';
+        const definitions=isTask?EAM.copy(TaskRunner.definitions(model)):(model.workflows||[]);
+        const index=definitions.findIndex(x=>x.id===a.definition.id);
+        if(index===-1)definitions.push(EAM.copy(a.definition));
+        else definitions[index]=EAM.copy(a.definition);
+        if(isTask){model.task??={};model.task.flows=definitions;}
+        else model.workflows=definitions;
+        break;
+      }
+      case 'add_workflow_controls': {
+        const page=model.pages.find(p=>p.id===a.pageId);
+        page.root.children??=[];
+        page.root.children.push(...EAM.copy(a.controls));break;
+      }
       case 'create_views':addPages(model,cls(),a.kinds);break;
       case 'create_report':model.reports.push({name:a.name,cls:cls().id,field:a.field,view:'bar',measure:'count'});break;
       case 'set_sla': {
@@ -343,7 +361,9 @@ const StudioAssistantTools = (() => {
       const from=matching(draft.classes,r.from),to=matching(draft.classes,r.to),field=name(r.field,'Название ссылки');
       if(!from||!to)throw Error('Связь «'+field+'» ссылается на неизвестный объект.');
       const t=draft.tables.find(t=>t.id===from.table);
-      if(matching(t.fields,field))throw Error('Поле «'+field+'» уже существует. Выберите отдельное имя для ссылки.');
+      const prior=matching(t.fields,field);
+      if(prior&&draft.relations.some(r=>r.from===t.id&&r.to===to.table&&r.field===prior.id&&r.kind==='N:1'))continue;
+      if(prior)throw Error('Поле «'+field+'» уже существует. Выберите отдельное имя для ссылки.');
       const fieldId=code(field+'_id',[...t.fields.map(f=>f.id),...Object.keys(EAM.system)]);
       push('create_relation','Связь · '+from.name+' → '+to.name+' ('+field+')',{classId:from.id,targetId:to.id,fieldId,name:field});
     }
@@ -353,6 +373,25 @@ const StudioAssistantTools = (() => {
       const title=name(r.name,'Название отчёта');
       if(draft.reports.some(r=>key(r.name)===key(title)))continue;
       push('create_report','Отчёт · '+title+' по полю «'+f.label+'»',{classId:c.id,name:title,field:f.id});
+    }
+    if(spec.tasks?.length||spec.workflows?.length||spec.permissions?.length){
+      const invalid=StudioAgentContract.validate(spec);
+      if(invalid.length)throw Error(invalid.map(e=>e.path+' · '+e.message).join('\n'));
+      StudioAssistantAutomation.plan(draft,spec,push);
+      for(const w of spec.workflows||[]){
+        const flow=draft.workflows.find(f=>f.id===w.id);
+        if(!pageTargets.includes(flow.classId))pageTargets.push(flow.classId);
+        for(const card of Pages.list(draft).filter(p=>p.cls===flow.classId&&p.kind==='card'&&p.root)){
+          const nodes=[];
+          function visit(n){nodes.push(n);(n.children||[]).forEach(visit);}
+          visit(card.root);
+          const controls=[];
+          for(const [type,title] of [['Approval','Согласование'],['Transitions','Переходы'],['History','История']]){
+            if(!nodes.some(n=>n.type===type))controls.push({id:code(card.id+'_'+type,[...nodes,...controls].map(n=>n.id)),type,title});
+          }
+          if(controls.length)push('add_workflow_controls','Карточка · '+card.title+' · '+controls.map(c=>c.title).join(', '),{pageId:card.id,controls});
+        }
+      }
     }
     for(const id of pageTargets){
       const c=draft.classes.find(c=>c.id===id);
@@ -374,12 +413,12 @@ const StudioAssistantTools = (() => {
       }
       if(previous!==hours)push('set_sla','SLA · '+flow.name+' / '+state.name+qualifier+' · '+(previous?previous+' ч':'не задан')+' → '+hours+' ч',{flowId:flow.id,stateId:state.id,hours,...(when?{when}:{})});
     }
-    if(!ops.length||!draft.classes.length)throw Error(entities.length||preset||spec.sla||roles.length?'Все запрошенные изменения уже есть в черновике.':'Какие объекты и поля нужны? Например: «Создай приложение „Склад“. Объект Материалы: название, количество (число). Объект Склады: адрес». Для типового сценария напишите «Создай ТОиР».');
+    if(!ops.length||!draft.classes.length&&!spec.tasks?.length)throw Error(entities.length||preset||spec.sla||roles.length||spec.tasks?.length||spec.workflows?.length||spec.permissions?.length?'Все запрошенные изменения уже есть в черновике.':'Какие объекты и поля нужны? Например: «Создай приложение „Склад“. Объект Материалы: название, количество (число). Объект Склады: адрес». Для типового сценария напишите «Создай ТОиР».');
     if(!specification&&!preset&&!spec.sla)warnings.push('Локальный разбор учитывает перечисленные объекты, поля и роли. Сверьте остальные требования ТЗ с составом предложения перед применением.');
     const errors=issues(draft);
     if(errors.length)throw Error(errors.slice(0,4).map(e=>e.path+' · '+e.message).join('\n'));
     const diff=manifestDiff(model,draft);
-    const result={mode:'extend',contextId,appName:appName||'Текущий проект',baseVersion:revision(model),operations:ops,diff,warnings,summary:'Изменения черновика · '+draft.classes.length+' кл. · '+draft.pages.length+' стр. · '+(draft.workflows||[]).length+' проц.'};
+    const result={mode:'extend',contextId,appName:appName||'Текущий проект',baseVersion:revision(model),operations:ops,diff,warnings,summary:'Изменения черновика · '+draft.classes.length+' кл. · '+draft.pages.length+' стр. · '+(draft.workflows||[]).length+' проц. · '+TaskRunner.definitions(draft).length+' зад.'};
     result.id=proposalId(result);return result;
   }
   function materialize(proposal,{model,contextId=''}){

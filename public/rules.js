@@ -345,7 +345,7 @@ const Rules = (() => {
     return (cls.refChecks||[]).filter(r=>r.field===field).every(r=>r.localField&&empty(values?.[r.localField])||
       row.data[r.relatedField]===(r.localField?values[r.localField]:r.equals));
   }
-  return {evaluate,inspect,checkClass,validate,form,context,defaults,normalize,referenceMatches,referenceCompatible,referenceTarget};
+  return {evaluate,inspect,checkClass,validate,form,context,defaults,normalize,constantMatches,referenceMatches,referenceCompatible,referenceTarget};
 })();
 
 const RulesLab = {

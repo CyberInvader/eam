@@ -10,7 +10,6 @@ const StudioCloudChat=(()=>{
      })};
    });
    meta.tables=(model.tables||[]).map(t=>({id:t.id,name:t.name,fields:(t.fields||[]).map(f=>({id:f.id,name:f.label||f.name,type:f.type})),indexes:t.indexes}));
-   meta.workflows=model.workflows||[];
    meta.relations=model.relations||[];
    meta.pages=(model.pages||[]).map(p=>({id:p.id,name:p.name||p.title,kind:p.kind,cls:p.cls,
      route:p.route,roles:p.roles,sources:p.sources,params:p.params,components:p.root}));
