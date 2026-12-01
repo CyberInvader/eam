@@ -4,6 +4,13 @@ const StudioAssistantChat = (() => {
   const newThread=()=>({id:newId(),title:'Новый чат',updated:stamp(),messages:[],draft:'',files:[]});
   const conversationKey=id=>'eam-studio-assistant-v1:'+encodeURIComponent(id);
   const initialStore=()=>{const first=newThread();return {version:1,active:first.id,threads:[first]};};
+  function scopedMessages(messages,projectId){
+    // Some older chat entries recorded a result in a different application. Start a new
+    // context at that boundary so their preceding untagged prompts and files cannot be reused.
+    const lastForeign=messages.findLastIndex(m=>m.state==='archived'||
+      [m.projectId,m.request?.projectId,m.proposal?.contextId,m.result?.projectId].some(id=>id&&id!==projectId));
+    return messages.slice(lastForeign+1);
+  }
   function load(id){
     try{
       const value=JSON.parse(localStorage.getItem(conversationKey(id))||'null');
@@ -43,7 +50,7 @@ const StudioAssistantChat = (() => {
       thread(){return this.store.threads.find(t=>t.id===this.store.active)||this.store.threads[0];},
       busy(){return !!this.pending||this.reading;},
       canSend(){return !this.busy&&(!!this.thread.draft.trim()||this.thread.files.length>0);},
-      latestPlan(){return [...this.thread.messages].reverse().find(m=>m.proposal&&m.state==='pending');},
+      latestPlan(){return scopedMessages(this.thread.messages,this.projectId).reverse().find(m=>m.proposal&&m.state==='pending');},
       accepted(){return StudioAssistantFiles.accepted;},
 
     },
@@ -56,7 +63,7 @@ const StudioAssistantChat = (() => {
         catch{this.storageNotice='История этой беседы доступна до закрытия страницы. Хранилище браузера заполнено или отключено.';}
       },
       touch(){this.thread.updated=stamp();this.persist();},
-      message(role,text,rest={}){return {id:newId(),role,text,at:stamp(),...rest};},
+      message(role,text,rest={}){return {id:newId(),projectId:this.projectId,role,text,at:stamp(),...rest};},
       formatTime(value){const d=new Date(value);return isNaN(d)?'':d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});},
       formatDay(value){const d=new Date(value);return isNaN(d)?'':d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'});},
       shorten(value){return value.length<=48?value:value.slice(0,47)+'…';},
@@ -119,7 +126,8 @@ const StudioAssistantChat = (() => {
         if(!this.canSend)return;
         const thread=this.thread, files=thread.files.slice(), answer=thread.draft.trim()||'Реализуй приложение по приложенному техническому заданию в черновике Studio.';
         const prior=this.latestPlan;
-        const last=thread.messages.at(-1);
+        const context=scopedMessages(thread.messages,this.projectId);
+        const last=context.at(-1);
         // A failed request can be retried or clarified with its original requirements intact.
         const followup=['error','clarification'].includes(last?.state)&&last.request?.projectId===this.projectId;
         const acknowledgment=/^(?:ок(?:ей)?|ok(?:ay)?|хорошо|согласен|отлично|да)[.! ]*$/iu.test(answer);
@@ -132,8 +140,8 @@ const StudioAssistantChat = (() => {
           thread.messages.push(this.message('user',answer),this.message('assistant',text,{request:record.request,acknowledged:ready?'pending':'error'}));
           thread.draft='';this.touch();this.scrollEnd();return;
         }
-        const boundary=thread.messages.findLastIndex(m=>['applied','cancelled'].includes(m.state));
-        const active=thread.messages.slice(boundary+1);
+        const boundary=context.findLastIndex(m=>['applied','cancelled'].includes(m.state));
+        const active=context.slice(boundary+1);
         const continuation=/^(?:(?:ок(?:ей)?|хорошо|согласен|отлично|да)[.!]?|(?:да[, ]+)?(?:реализуй|собери|выполни|приступай|продолжай|сделай|давай)(?:\s+(?:это|по (?:плану|тз)|реализацию|к реализации))?[.!]?)$/iu.test(answer);
         const lastUser=active.findLast(m=>m.role==='user');
         const agreesToBuild=/^(?:да[, ]+)?(?:со всем согласен[, ]+)?(?:реализуй|собери|выполни|сделай)\s+(?:без\s+(?:во+про+сов|уточнений)|по (?:плану|тз))/iu.test(answer);
@@ -151,9 +159,9 @@ const StudioAssistantChat = (() => {
         const prompt=previous?previous.prompt+discussion+question+'\nУточнение пользователя: '+answer:answer;
         if(prompt.length>24000){this.error='Запрос с уточнениями превышает 24 000 символов. Разделите работу на несколько планов.';return;}
         const useDefaults=!!previous?.useDefaults||last?.state==='error'&&acknowledgment||
-          /(?:создай|сделай|построй|добавь)\s+(?:все\s+)?(?:необходимы?е|нужные|все)\s+(?:экраны|рабочие места)/iu.test(answer)||/(?:без\s+(?:дополнительных\s+)?(?:во+про+сов|уточнений)|на (?:тво[её]|сво[её]) усмотрение|сам (?:от себя|реши|выбери|добавь))/iu.test(answer);
+          /(?:создай|сделай|построй|добавь)\s+(?:все\s+)?(?:необходимы?е|нужные|все)\s+(?:экраны|рабочие места)/iu.test(answer)||/(?:без\s+(?:дополнительных\s+)?(?:во+про+сов|уточнений)|на (?:тво[её]|сво[её]) усмотрение|сам (?:от себя|реши|выбери|добавь)|(?:замени|переименуй)\s+на\s+любые(?:\s+свои)?)/iu.test(answer);
         const request={prompt,files:inputs,projectId:this.projectId,useDefaults};
-        const history=thread.messages.filter(m=>!['error','cancelled','replaced','archived'].includes(m.state)).slice(-16).map(m=>({
+        const history=context.filter(m=>!['error','cancelled','replaced','archived'].includes(m.state)).slice(-16).map(m=>({
           role:m.role,text:(m.proposal?(m.state==='applied'?'[Применено в dev] ':'[Предложение ожидает применения] '):'')+m.text}));
         if(!thread.messages.length)thread.title=this.shorten(answer);
         const user=this.message('user',answer,{files});
@@ -248,7 +256,7 @@ const StudioAssistantChat = (() => {
         <button v-for="t in store.threads" :key="t.id" :aria-current="t.id===store.active?'true':null" :disabled="busy" @click="showThread(t.id)"><span>{{t.title}}</span><small>{{formatDay(t.updated)}}</small></button>
       </div>
       <div class="ach-workspace">
-        <div class="ach-context"><span><ic n="FolderKanban"></ic>{{appName}}</span><span>Черновик <b>dev</b> · {{model?.classes?.length?model.classes.length+' БО, '+(model.pages?.length||0)+' стр.':'0 бизнес-объектов'}}<template v-if="latestPlan"> · есть неприменённое предложение</template></span></div>
+        <div class="ach-context"><span><ic n="FolderKanban"></ic>{{appName}}</span><span title="Сохранённая рабочая версия открытого приложения до публикации">В приложении · {{model?.classes?.length||0}} БО · {{model?.tables?.length||0}} табл. · {{model?.pages?.length||0}} стр.<template v-if="latestPlan"> · есть неприменённое предложение</template></span></div>
         <div ref="messages" class="ach-log" role="region" aria-label="Сообщения беседы" tabindex="0">
           <div v-if="!thread.messages.length" class="ach-welcome">
             <div class="ach-emblem" aria-hidden="true"><span><ic n="Sparkles"></ic></span></div>

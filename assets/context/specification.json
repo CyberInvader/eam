@@ -1818,7 +1818,8 @@
                     "date",
                     "datetime",
                     "bool",
-                    "enum"
+                    "enum",
+                    "ref"
                   ]
                 },
                 "options": {
@@ -2454,6 +2455,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80
+          },
+          "required": {
+            "type": "boolean"
           }
         },
         "required": [

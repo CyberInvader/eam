@@ -8,7 +8,7 @@ const StudioAssistantTools = (() => {
   }
   const maintenanceRoles = ['Диспетчер','Мастер','Механик'];
   const translit = Object.fromEntries(Array.from('абвгдеёжзийклмнопрстуфхцчшщъыьэюя').map((c,i)=>[c,['a','b','v','g','d','e','yo','zh','z','i','y','k','l','m','n','o','p','r','s','t','u','f','h','ts','ch','sh','sch','','y','','e','yu','ya'][i]]));
-  const typeNames = {string:'Строка',number:'Целое число',decimal:'Дробное число',date:'Дата',datetime:'Дата и время',bool:'Флажок',enum:'Список'};
+  const typeNames = {ref:'Ссылка',string:'Строка',number:'Целое число',decimal:'Дробное число',date:'Дата',datetime:'Дата и время',bool:'Флажок',enum:'Список'};
   const key = s => String(s||'').trim().toLocaleLowerCase('ru').replaceAll('ё','е');
   const canonical = v => Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
   function revision(value){
@@ -91,8 +91,18 @@ const StudioAssistantTools = (() => {
       case 'create_relation': {
         const c=cls(),target=model.classes.find(c=>c.id===a.targetId);
         const t=model.tables.find(t=>t.id===c.table);
-        if(!target||t.fields.some(f=>f.id===a.fieldId))throw Error('Проверьте целевой класс и поле связи.');
-        t.fields.push(EAM.f(a.fieldId,a.name,'ref'));c.attrs.push({field:a.fieldId,label:a.name,visible:true,required:false,min:'',pattern:''});
+        const column=t.fields.find(f=>f.id===a.fieldId);
+        if(!target||model.relations.some(r=>r.from===t.id&&r.field===a.fieldId))throw Error('Проверьте целевой класс и поле связи.');
+        if(a.reuseType){
+          if(!['ref','string'].includes(a.reuseType)||column?.type!==a.reuseType)throw Error('Тип поля связи изменился.');
+          column.type='ref';
+        }else{
+          if(column)throw Error('Код поля связи уже используется в таблице '+t.name+'.');
+          t.fields.push(EAM.f(a.fieldId,a.name,'ref'));
+        }
+        const attr=c.attrs.find(v=>v.field===a.fieldId);
+        if(!attr)c.attrs.push({field:a.fieldId,label:a.name,visible:true,required:!!a.required,min:'',pattern:''});
+        else if(a.required)attr.required=true;
         model.relations.push({from:t.id,to:target.table,field:a.fieldId,kind:'N:1',onDelete:'restrict'});break;
       }
       case 'set_repair_permissions':
@@ -345,10 +355,28 @@ const StudioAssistantTools = (() => {
         push('create_report','Отчёт · заявки по приоритетам',{classId:'RepairRequest',name:'Заявки по приоритетам',field:'priority'});
     }
     const entities=list(spec.entities||[],'описания классов',24);
+    const relations=list(spec.relations||[],'связи',40);
+    const requiredLinks=new Set();
     for(const item of entities){
       const label=name(item.name,'Название объекта');
-      const fields=list(item.fields||[],'поля объекта',45).map(fieldSpec);
       const existing=matching(draft.classes,label);
+      const classId=existing?.id||code(label,draft.classes.map(c=>c.id),true);
+      const table=existing&&draft.tables.find(t=>t.id===existing.table);
+      const links=relations.filter(r=>[label,classId,existing?.name].some(v=>v&&key(v)===key(r.from)));
+      const declared=list(item.fields||[],'поля объекта',45).map(fieldSpec);
+      // A relation owns its physical column. Repeated declarations can supply requiredness.
+      const fields=declared.filter(f=>{
+        const column=table&&matching(table.fields,f.name);
+        const link=links.find(r=>key(r.field)===key(f.name)||column&&matching([column],r.field));
+        if(link){
+          if(!['string','number','ref'].includes(f.type))throw Error('В предложении поле «'+label+'.'+f.name+'» одновременно имеет тип «'+typeNames[f.type]+'» и служит ссылкой. Разведите эти назначения или объявите одну ссылку.');
+          if(f.required)requiredLinks.add(link);
+          return false;
+        }
+        if(f.type==='ref'&&!(column?.type==='ref'&&draft.relations.some(r=>r.from===table.id&&r.field===column.id)))
+          throw Error('В предложении для ссылки «'+label+'.'+f.name+'» не задан целевой класс. Укажите from, to и field в relations.');
+        return true;
+      });
       if(existing){
         const t=draft.tables.find(t=>t.id===existing.table);
         for(const f of fields){
@@ -364,23 +392,33 @@ const StudioAssistantTools = (() => {
       }
       if(!specification&&/\bfield\b|поле\s/iu.test(prompt)&&/\s(?:в|для|к)\s/iu.test(prompt))throw Error('Объект «'+label+'» не найден. Доступны: '+model.classes.map(c=>c.name).slice(0,12).join(', ')+'.');
       const seen=[...Object.keys(EAM.system)];
-      if(!fields.length)fields.push(fieldSpec(defaultField()));
+      if(!declared.length)fields.push(fieldSpec(defaultField()));
       const unique=new Set();
       const typed=fields.map(f=>{
         if(unique.has(key(f.name)))throw Error('Поле «'+f.name+'» указано дважды.');
         unique.add(key(f.name));const id=code(f.name,seen);seen.push(id);return {id,...f};
       });
-      entity(label,code(label,draft.classes.map(c=>c.id),true),code(label,draft.tables.map(t=>t.id)),typed);
+      entity(label,classId,code(label,draft.tables.map(t=>t.id)),typed);
     }
-    for(const r of list(spec.relations||[],'связи',40)){
+    for(const r of relations){
       const from=matching(draft.classes,r.from),to=matching(draft.classes,r.to),field=name(r.field,'Название ссылки');
       if(!from||!to)throw Error('Связь «'+field+'» ссылается на неизвестный объект.');
       const t=draft.tables.find(t=>t.id===from.table);
       const prior=matching(t.fields,field);
-      if(prior&&draft.relations.some(r=>r.from===t.id&&r.to===to.table&&r.field===prior.id&&r.kind==='N:1'))continue;
-      if(prior)throw Error('Поле «'+field+'» уже существует. Выберите отдельное имя для ссылки.');
-      const fieldId=code(field+'_id',[...t.fields.map(f=>f.id),...Object.keys(EAM.system)]);
-      push('create_relation','Связь · '+from.name+' → '+to.name+' ('+field+')',{classId:from.id,targetId:to.id,fieldId,name:field});
+      const edge=prior&&draft.relations.find(v=>v.from===t.id&&v.field===prior.id);
+      if(edge?.to===to.table&&edge.kind==='N:1')continue;
+      const saved=model.tables.find(v=>v.id===t.id)?.fields.find(v=>v.id===prior?.id);
+      if(edge){
+        const savedEdge=model.relations.some(v=>v.from===t.id&&v.field===prior.id);
+        const target=draft.tables.find(v=>v.id===edge.to)?.name||edge.to;
+        throw Error((savedEdge?'В сохранённом приложении':'В предложении')+' ссылка «'+from.name+'.'+field+'» уже ведёт в «'+target+'». Для связи с «'+to.name+'» укажите другое поле.');
+      }
+      if(prior&&prior.type!=='ref'&&(saved||prior.type!=='string'))
+        throw Error((saved?'В сохранённом приложении':'В предложении')+' «'+from.name+'.'+field+'» — поле типа «'+(typeNames[prior.type]||prior.type)+'». Сохраните его и задайте отдельную ссылку на «'+to.name+'» в relations.');
+      const fieldId=prior?.id||code(/(?:_id|Id)$/u.test(field)?field:field+'_id',[...t.fields.map(f=>f.id),...Object.keys(EAM.system)]);
+      const required=requiredLinks.has(r)||r.required===true;
+      push('create_relation','Связь · '+from.name+' → '+to.name+' ('+field+')',{classId:from.id,targetId:to.id,fieldId,name:prior?.label||field,
+        ...(prior?{reuseType:prior.type}:{}),...(required?{required:true}:{})});
     }
     for(const r of list(spec.reports||[],'отчёты',24)){
       const c=matching(draft.classes,r.entity),t=draft.tables.find(t=>t.id===c?.table),f=t&&matching(t.fields,r.field);

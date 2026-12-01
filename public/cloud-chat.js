@@ -67,10 +67,10 @@ const StudioCloudChat=(()=>{
  async function plan(input,build,checkCurrent){
    const command=(input.message||input.prompt||'').trim();
    const inquiry=/^(?:(?:также|ещ[её]|и)\s+)?(?:объясни|расскажи|опиши|посоветуй|почему|зачем|как|каки[ехй]|можно ли|что уже|правда ли|надо ли|не (?:создавай|делай|добавляй))(?=$|[\s,.!?])/iu.test(command);
-   const implement=!inquiry && /(?:^|[\s,])(?:реализуй|собери|выполни|внедри|создай|добавь|настрой|исправь|разработай|построй|сделай|сформируй|implement|build|create)(?=$|[\s,.!?])/iu.test(command);
+   const implement=!inquiry && /(?:^|[\s,])(?:реализуй|собери|выполни|внедри|создай|добавь|настрой|исправь|замени|переименуй|разработай|построй|сделай|сформируй|implement|build|create)(?=$|[\s,.!?])/iu.test(command);
    const designRequest=!inquiry && /(?:все|необходимые|необходиме|нужные)[^.!?]{0,28}(?:экраны|рабочие места)/iu.test(command)&&implement;
    const screenSelection=!inquiry && /^(?:экран|рабочее место|дашборд|очередь|учередь|аналитик[ау])(?:\s|$)/iu.test(command)&&!command.includes('?');
-   const delegated=!!input.useDefaults||designRequest||/(?:без\s+(?:дополнительных\s+)?(?:во+про+сов|уточнений)|на (?:тво[её]|сво[её]) усмотрение|сам (?:от себя|реши|выбери|добавь))/iu.test(command);
+   const delegated=!!input.useDefaults||designRequest||/(?:без\s+(?:дополнительных\s+)?(?:во+про+сов|уточнений)|на (?:тво[её]|сво[её]) усмотрение|сам (?:от себя|реши|выбери|добавь)|(?:замени|переименуй)\s+на\s+любые(?:\s+свои)?)/iu.test(command);
    const metadata=definitions(input.model);
    const revision=StudioAssistantTools.revision(input.model);
    metadata.draftState.projectId=input.projectId;
@@ -125,7 +125,7 @@ const StudioCloudChat=(()=>{
        const issue=String(error.message).slice(0,2000);
        diagnostics.add(issue);
        if(attempt===attempts-1){
-         const failed=Error('Studio не смогла собрать проверяемое предложение. Черновик не изменён.');
+         const failed=Error('Проверка предложения завершилась с ошибкой. '+(metadata.draftState.empty?'В открытом приложении по-прежнему 0 бизнес-объектов и 0 таблиц.':'Сохранённые определения открытого приложения не изменились.'));
          failed.diagnostics=[...diagnostics];throw failed;
        }
        feedback=JSON.stringify({error:issue,previousIssues:[...diagnostics].slice(0,-1),specification:result.specification});

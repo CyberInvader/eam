@@ -17,8 +17,15 @@ async function main(){
   const requests = [];
   const question='Какие осмотры диспетчер должен видеть в приоритетной очереди?';
   const choice='Только с дефектами';
-  let response=fixture;
-  const {app,editor,api} = boot(undefined,{
+  const duplicated=structuredClone(fixture);
+  for(const relation of duplicated.relations){
+    const entity=duplicated.entities.find(e=>e.name===relation.from);
+    entity.fields.push({name:relation.field,type:'string'});
+  }
+  let response=duplicated;
+  const chats=new Map();
+  const storage={getItem:key=>chats.get(key)||null,setItem(key,value){if(key.startsWith('eam-studio-assistant-v1:'))chats.set(key,value);}};
+  const {app,editor,api} = boot(storage,{
     document:{currentScript:{src:pathToFileURL(path.join(publicDir,'assistant-files.js')).href}},
     TextDecoderStream,TextDecoder,AbortController,Uint8Array,
     fetch:async (url,options)=>{
@@ -30,7 +37,17 @@ async function main(){
       return new Response(JSON.stringify(frame)+'\n');
     }
   });
-  app.open('newapp',{app:'Аэропорт из ТЗ',workspace:app.ctx.workspace,tenant:app.ctx.tenant,template:'blank'});
+  // A populated project with the SAME display name exists in this workspace.
+  app.switchProject('airport');app.go('assistant');
+  const otherId=app.ctx.id;
+  const make=(name)=>app.makeAssistantPlan({contextId:otherId,model:app.p.draft,prompt:name},
+    {mode:'extend',entities:[{name,fields:[{name:'Секретное поле соседа',type:'string'}]}]});
+  app.applyAssistant(make('ONLY_OTHER_PROJECT_ENTITY'));
+  const oldChat=editor('studio-assistant',{projectId:otherId,appName:app.ctx.app,$refs:{},$nextTick:fn=>fn()});
+  oldChat.receiveExternal({...make('ONLY_OTHER_PROJECT_PENDING'),projectId:otherId,
+    prompt:'ONLY_OTHER_PROJECT_PROMPT',requirements:'ONLY_OTHER_PROJECT_FILE'});
+  const neighbor=JSON.stringify(app.p);
+  app.open('newapp',{app:app.ctx.app,workspace:app.ctx.workspace,tenant:app.ctx.tenant,template:'blank'});
   app.createContext();
   app.go('assistant');
   const chat = editor('studio-assistant',{projectId:app.ctx.id,appName:app.ctx.app,providerLabel:'OpenAI · онлайн',
@@ -39,6 +56,14 @@ async function main(){
   assert.equal(chat.error,'');
   await chat.send();
   assert.equal(requests.length,1,chat.thread.messages.at(-1).text);
+  assert.notEqual(app.ctx.id,otherId);
+  assert.equal(requests[0].projectId,app.ctx.id);
+  assert.equal(requests[0].metadata.draftState.projectId,app.ctx.id);
+  assert.equal(requests[0].metadata.draftState.empty,true);
+  assert(Object.values(requests[0].metadata.draftState.counts).every(count=>count===0));
+  assert.equal(requests[0].metadata.pendingProposal,undefined);
+  assert.deepEqual(requests[0].history,[]);
+  assert(!JSON.stringify(requests[0]).includes('ONLY_OTHER_PROJECT'));
   assert.equal(requests[0].metadata.entities.length,0);
   assert.equal(requests[0].metadata.runtimeDefaults.customPagesRequired,false);
   const received = requests[0].requirements.replace(/\s+/g,' ');
@@ -55,6 +80,13 @@ async function main(){
   app.openAssistantRuntime(pending.result);
   assert.equal(app.m.classes.length,7);
   assert.equal(app.m.relations.length,9);
+  for(const relation of fixture.relations){
+    const owner=app.m.classes.find(c=>c.name===relation.from);
+    const fields=app.m.tables.find(t=>t.id===owner.table).fields.filter(f=>f.label===relation.field);
+    assert.equal(fields.length,1);
+    assert.equal(fields[0].type,'ref');
+  }
+  assert.equal(JSON.stringify(app.state.projects[otherId]),neighbor);
   assert.equal(app.m.workflows.length,2);
   assert.equal(app.m.task.flows.length,1);
   assert.equal(app.m.pages.length,6);
@@ -244,6 +276,27 @@ async function main(){
   assert.equal(app.record.data[attr(weights,'Показание')],10.15);
   app.openLinkedRecord(weights,attr(weights,'Весы'),app.record.data[attr(weights,'Весы')]);
   assert.equal(app.c.id,scaleClass.id);assert.equal(app.record.id,'SCALE-02');
-  console.log('PASS: PDF → role-specific Studio screens → Runtime selection, contextual action, report and workflow; chat clarification retains requirements and incrementally updates the same screen. Reported conversation: attached PDF → prose → Реализуй → invalid preset corrected → native scales registry opens SCALE-02.');
+  // Resume the exact historical failed turn after upgrading the site. The PDF needs no re-upload.
+  app.open('newapp',{app:'Повтор исходного ТЗ',workspace:app.ctx.workspace,tenant:app.ctx.tenant,template:'blank'});
+  app.createContext();app.go('assistant');
+  const resume=editor('studio-assistant',{projectId:app.ctx.id,appName:app.ctx.app,providerLabel:'OpenAI · онлайн',
+    plan:app.planAssistant,applyPlan:app.applyAssistant,$refs:{},$nextTick:fn=>Promise.resolve().then(fn)});
+  const original=chat.thread.messages[0],oldRequest={projectId:app.ctx.id,prompt:original.text,files:original.files};
+  resume.thread.messages.push({role:'user',text:original.text,files:original.files},
+    {role:'assistant',state:'error',text:'Studio не смогла собрать проверяемое предложение. Черновик не изменён.',
+      diagnostics:['Поле «Актив» уже существует. Выберите отдельное имя для ссылки.'],request:oldRequest});
+  resume.thread.draft='Замени на любые свои';
+  response=duplicated;
+  const calls=requests.length;await resume.send();
+  assert.equal(requests.length,calls+1);
+  assert.equal(requests.at(-1).requirements,requests[0].requirements);
+  assert.equal(requests.at(-1).useDefaults,true);
+  assert.equal(requests.at(-1).metadata.draftState.empty,true);
+  assert(resume.latestPlan, resume.thread.messages.at(-1).text);
+  assert.equal(app.p.draft.classes.length,0);
+  await resume.apply(resume.latestPlan);
+  assert.equal(app.p.draft.relations.length,9);
+  assert.equal(JSON.stringify(app.state.projects[otherId]),neighbor);
+  console.log('PASS: PDF → role-specific Studio screens → Runtime selection, contextual action, report and workflow; chat clarification retains requirements and incrementally updates the same screen. Reported conversation: attached PDF → prose → Реализуй → invalid preset corrected → native scales registry opens SCALE-02. Same-name projects stay isolated and repeated reference fields compile from the original PDF in one response.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

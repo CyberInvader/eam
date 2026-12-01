@@ -64,6 +64,9 @@ function open(id,plan,applyPlan) {
   const migrated=open('airport',plan,apply);
   assert.equal(migrated.thread.messages.at(-2).state,'archived');assert.equal(migrated.latestPlan,undefined);
   migrated.thread.draft='Добавь поле';await migrated.send();assert.equal(received.at(-1).projectId,'airport');
+  assert.equal(received.at(-1).history.length,0);
+  assert.equal(received.at(-1).requirements,'');
+  assert.equal(received.at(-1).previousProposal,undefined);
   assert.throws(()=>migrated.receiveExternal({id:'stale',contextId:'other',mode:'extend',operations:[{}]}),/открытого проекта/);
   console.log('Assistant conversation, requirements, project history, change review, explicit application, target continuation and cancellation passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
