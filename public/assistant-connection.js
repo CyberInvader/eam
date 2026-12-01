@@ -59,21 +59,34 @@ const StudioAssistantLink = (() => {
     if(job?.id!==id||job.projectId!==projectId)throw Error('Ответ очереди не соответствует запросу.');
     retryIds.delete(key);return job;
   }
-  const storagePrefix='eam-studio-agent-file/v1/';
+  const legacyPrefix='eam-studio-agent-file/v1/';
+  const filePrefix=id=>'eam-studio-agent-file/v2/'+encodeURIComponent(id)+'/';
   const lifetime=24*60*60*1000, responseLimit=180000;
   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-  function cachedRequests(){
-    const now=Date.now(),all=[];
+  function migrateFileRequests(){
     for(const key of Object.keys(localStorage)){
-      if(!key.startsWith(storagePrefix))continue;
+      if(!key.startsWith(legacyPrefix))continue;
+      let job;
+      try{job=JSON.parse(localStorage.getItem(key));}catch{continue;}
+      if(!job?.projectId||job.projectId!==job.request?.projectId||!uuid.test(job.id)||key!==legacyPrefix+job.id)continue;
+      const destination=filePrefix(job.projectId)+job.id;
+      if(job.expires>Date.now()&&localStorage.getItem(destination)===null)localStorage.setItem(destination,JSON.stringify(job));
+      localStorage.removeItem(key);
+    }
+  }
+  function cachedRequests(projectId){
+    migrateFileRequests();
+    const prefix=filePrefix(projectId),now=Date.now(),all=[];
+    for(const key of Object.keys(localStorage)){
+      if(!key.startsWith(prefix))continue;
       try{
         const job=JSON.parse(localStorage.getItem(key));
-        if(!job?.request||!uuid.test(job.id)||job.expires<=now)throw Error();
+        if(job?.projectId!==projectId||job.request?.projectId!==projectId||!uuid.test(job.id)||key!==prefix+job.id||job.expires<=now)throw Error();
         all.push(job);
       }catch{localStorage.removeItem(key);}
     }
     all.sort((a,b)=>b.created-a.created);
-    for(const expired of all.splice(8))localStorage.removeItem(storagePrefix+expired.id);
+    for(const expired of all.splice(8))localStorage.removeItem(prefix+expired.id);
     return all;
   }
   function portableRequest({projectId,appName,prompt,requirements='',model,signal}){
@@ -91,9 +104,9 @@ const StudioAssistantLink = (() => {
       guidance:StudioAgentContract.guides,schema:StudioAgentContract.authoringSchema,
       responseEnvelope:{format:'eam-studio-agent-response/v1',id,projectId,revision,summary:'Описание изменений',specification:{}}};
     try{
-      const current=cachedRequests();
-      localStorage.setItem(storagePrefix+id,JSON.stringify(job));
-      for(const old of current.slice(7))localStorage.removeItem(storagePrefix+old.id);
+      const current=cachedRequests(projectId);
+      localStorage.setItem(filePrefix(projectId)+id,JSON.stringify(job));
+      for(const old of current.slice(7))localStorage.removeItem(filePrefix(projectId)+old.id);
     }catch{throw Error('Не удалось сохранить запрос в этом браузере. Освободите место для локальных данных Studio и повторите.');}
     const anchor=document.createElement('a');
     const url=URL.createObjectURL(new Blob([JSON.stringify(request,null,2)],{type:'application/json;charset=utf-8'}));
@@ -103,7 +116,7 @@ const StudioAssistantLink = (() => {
     return job;
   }
   function portableList(projectId){
-    return cachedRequests().filter(job=>job.projectId===projectId).map(({id,title,created,expires})=>({id,title,created,expires}));
+    return cachedRequests(projectId).map(({id,title,created,expires})=>({id,title,created,expires}));
   }
   function portableResponse(projectId,text,model){
     if(typeof text!=='string'||!text.trim()||text.length>responseLimit)throw Error('Вставьте ответ JSON длиной до 180 000 символов.');
@@ -112,7 +125,8 @@ const StudioAssistantLink = (() => {
     try{data=JSON.parse(fenced?fenced[1]:text.trim());}catch{throw Error('Некорректный JSON. Скопируйте весь объект ответа ChatGPT.');}
     if(data?.format!=='eam-studio-agent-response/v1'||!uuid.test(data.id)||typeof data.summary!=='string'||!data.summary.trim()||data.summary.length>2000)
       throw Error('Проверьте format, id и summary в ответе ChatGPT.');
-    const job=cachedRequests().find(original=>original.id===data.id);
+    if(data.projectId!==projectId)throw Error('Ответ относится к другому проекту Studio.');
+    const job=cachedRequests(projectId).find(original=>original.id===data.id);
     if(!job)throw Error('Соответствующий запрос отсутствует в этом браузере или истёк. Сформируйте новый файл запроса.');
     if(data.projectId!==projectId||job.projectId!==projectId)throw Error('Ответ относится к другому проекту Studio.');
     if(data.revision!==job.request.revision||!model||StudioAssistantTools.revision(model)!==job.request.revision)throw Error('Ревизия модели отличается. Сформируйте новый файл на актуальном черновике.');

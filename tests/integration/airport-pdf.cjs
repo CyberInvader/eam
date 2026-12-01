@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {boot,instance} = require('../studio-empty-app.cjs');
+const {boot,instance,memoryStorage} = require('../studio-empty-app.cjs');
 const fixture = require('../fixtures/airport-assistant-response.json');
 globalThis.DOMMatrix ??= require('@napi-rs/canvas').DOMMatrix;
 if (!Uint8Array.prototype.toHex) Object.defineProperty(Uint8Array.prototype,'toHex',{
@@ -23,8 +23,7 @@ async function main(){
     entity.fields.push({name:relation.field,type:'string'});
   }
   let response=duplicated;
-  const chats=new Map();
-  const storage={getItem:key=>chats.get(key)||null,setItem(key,value){if(key.startsWith('eam-studio-assistant-v1:'))chats.set(key,value);}};
+  const storage=memoryStorage();
   const {app,editor,api} = boot(storage,{
     document:{currentScript:{src:pathToFileURL(path.join(publicDir,'assistant-files.js')).href}},
     TextDecoderStream,TextDecoder,AbortController,Uint8Array,
@@ -86,7 +85,7 @@ async function main(){
     assert.equal(fields.length,1);
     assert.equal(fields[0].type,'ref');
   }
-  assert.equal(JSON.stringify(app.state.projects[otherId]),neighbor);
+  assert.equal(storage.getItem('eam-studio-project-v3/'+otherId),neighbor);
   assert.equal(app.m.workflows.length,2);
   assert.equal(app.m.task.flows.length,1);
   assert.equal(app.m.pages.length,6);
@@ -296,7 +295,7 @@ async function main(){
   assert.equal(app.p.draft.classes.length,0);
   await resume.apply(resume.latestPlan);
   assert.equal(app.p.draft.relations.length,9);
-  assert.equal(JSON.stringify(app.state.projects[otherId]),neighbor);
+  assert.equal(storage.getItem('eam-studio-project-v3/'+otherId),neighbor);
   console.log('PASS: PDF → role-specific Studio screens → Runtime selection, contextual action, report and workflow; chat clarification retains requirements and incrementally updates the same screen. Reported conversation: attached PDF → prose → Реализуй → invalid preset corrected → native scales registry opens SCALE-02. Same-name projects stay isolated and repeated reference fields compile from the original PDF in one response.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

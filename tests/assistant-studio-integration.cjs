@@ -1,8 +1,9 @@
 const assert=require('node:assert/strict');
-const {boot,publish}=require('./studio-empty-app.cjs');
+const {boot,publish,memoryStorage}=require('./studio-empty-app.cjs');
 
 async function acceptance(){
-  const {app}=boot();
+  const store=memoryStorage();
+  const {app}=boot(store);
   app.switchProject('airport');
   const savedAirport=JSON.stringify(app.p);
   app.open('newapp',{app:'Цех терминала',tenant:app.ctx.tenant,workspace:app.ctx.workspace,template:'blank'});
@@ -52,29 +53,30 @@ async function acceptance(){
   assert.equal(JSON.stringify(app.p.envs),JSON.stringify(before.envs));
   assert.equal(JSON.stringify(app.p.releases),JSON.stringify(before.releases));
   assert.equal(JSON.stringify(app.state.spaces),spaces);
-  assert.equal(app.state.projects[source].draft.classes.length,3);
+  assert.equal(JSON.parse(store.getItem('eam-studio-project-v3/'+source)).draft.classes.length,3);
   assert.throws(()=>app.applyAssistant(external),/изменился/);
   assert(!plan.operations.some(op=>op.tool==='set_repair_invariant'||op.tool==='set_repair_permissions'));
   const explicit=await app.planAssistant({prompt:'Создай ТОиР'});
   app.applyAssistant(explicit);
   await assert.rejects(app.planAssistant({prompt:'Создай ТОиР'}),/уже есть/);
-  const values=new Map();
-  const {app:tab}=boot({getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)});
+  const values=memoryStorage();
+  const {app:tab}=boot(values);
   tab.switchProject('airport');tab.assistantMode='demo';
   const edit=await tab.planAssistant({prompt:'Добавь объект «Склад запчастей» с полями «Адрес».'});
-  const persisted=JSON.parse(JSON.stringify(tab.state));
-  persisted.projects.main.log.push({note:'Из другой вкладки'});
-  persisted.projects.airport.envs.dev.log.push({note:'Новая запись Runtime'});
-  values.set('eam-studio-model-v2',JSON.stringify(persisted));
+  const mainKey='eam-studio-project-v3/main',airportKey='eam-studio-project-v3/airport';
+  const main=JSON.parse(values.getItem(mainKey)),airport=JSON.parse(values.getItem(airportKey));
+  main.log.push({note:'Из другой вкладки'});
+  airport.envs.dev.log.push({note:'Новая запись Runtime'});
+  values.setItem(mainKey,JSON.stringify(main));values.setItem(airportKey,JSON.stringify(airport));
   tab.applyAssistant(edit);
-  assert.equal(tab.state.projects.main.log.at(-1).note,'Из другой вкладки');
+  assert.equal(values.getItem(mainKey),JSON.stringify(main));
   assert.equal(tab.p.envs.dev.log.at(-1).note,'Новая запись Runtime');
   const next=await tab.planAssistant({prompt:'Добавь объект «Лаборатория» с полями «Корпус».'});
-  const modified=JSON.parse(values.get('eam-studio-model-v2'));
-  modified.projects.airport.draft.reports[0].name='Изменён в другой вкладке';
-  values.set('eam-studio-model-v2',JSON.stringify(modified));
+  const modified=JSON.parse(values.getItem(airportKey));
+  modified.draft.reports[0].name='Изменён в другой вкладке';
+  values.setItem(airportKey,JSON.stringify(modified));
   assert.throws(()=>tab.applyAssistant(next),/изменился/);
-  assert.equal(values.get('eam-studio-model-v2'),JSON.stringify(modified));
+  assert.equal(values.getItem(airportKey),JSON.stringify(modified));
   console.log('Assistant scoped to the open project: populated and empty drafts, follow-up, foreign and stale plans, historical create specs, environment preservation and Runtime passed.');
 }
 acceptance().catch(e=>{console.error(e);process.exitCode=1;});

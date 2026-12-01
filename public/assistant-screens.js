@@ -52,18 +52,25 @@ const StudioAssistantScreens = (() => {
       return f.param && typeof params[f.param]==='string' ? '('+operand+" == '' || "+predicate+')' : '('+predicate+')';
     }).join(' && ');
   }
-  function sourcesFor(model,page,declarations) {
+  function sourcesFor(model,page,declarations,screenIndex) {
     const sources=new Map(PageSources.list(page).map(s=>[s.name,s]));
     unique(declarations,'name','Источники');
-    for (const s of declarations) {
+    for (const [index,s] of declarations.entries()) {
       if (!PageSources.validateName(s.name)) throw Error('Недопустимое имя источника '+s.name);
       // A declared source is a complete binding; undeclared sources stay in the model.
       const def={name:s.name,kind:s.kind};
       if (s.kind==='bo') def.cls=entity(model,s.entity).id;
-      if (s.kind==='report') def.report=resolve(model.reports,s.report,'id','name','Отчёт').name;
+      if (s.kind==='report') {
+        const label='/screens/'+screenIndex+'/sources/'+index+' · '+page.title+' · источник '+s.name;
+        const report=resolve(model.reports,s.report,'id','name',label+' · отчёт');
+        if(s.entity){
+          const supplied=resolve(model.classes,s.entity,'id','name',label+' · бизнес-объект');
+          if(supplied.id!==report.cls)
+            throw Error(label+' · отчёт «'+report.name+'» относится к «'+entity(model,report.cls).name+'», в entity указано «'+s.entity+'».');
+        }
+        def.report=s.report;
+      }
       if (s.kind==='task' && s.task) def.task=resolve(TaskRunner.definitions(model),s.task,'id','name','Задача').id;
-      if (s.kind!=='bo'&&s.entity || s.kind!=='report'&&s.report || s.kind!=='task'&&s.task)
-        throw Error(s.name+' · тип источника не соответствует привязке.');
       sources.set(s.name,def);
     }
     const lookup=name=>{
@@ -145,6 +152,10 @@ const StudioAssistantScreens = (() => {
       for(const child of n.children||[]) index(child,n.id);
     }
     index(page.root,null);
+    function parentOf(item){
+      if(!own(item,'parent'))return records.get(item.id)?.parent??page.root.id;
+      return item.parent?.trim()?item.parent:page.root.id;
+    }
     // Older generators placed actions on data widgets. Preserve the operation as an ordinary editable button.
     const expanded=[];
     const captions={detail:'Открыть карточку',edit:'Редактировать',create:'Создать запись',save:'Сохранить',export:'Скачать CSV',navigate:'Открыть страницу',transition:'Выполнить переход',task:'Запустить задачу'};
@@ -156,7 +167,7 @@ const StudioAssistantScreens = (() => {
       if(id.length>64)id=item.id.slice(0,45)+'-'+StudioAssistantTools.revision(item.id)+'-act';
       while(reserved.has(id)||(records.has(id)&&records.get(id).native.generatedFor!==item.id))id=id.slice(0,48)+'-'+StudioAssistantTools.revision(id);
       reserved.add(id);
-      const button={id,type:'Button',title:captions[action],action,parent:item.parent??records.get(item.id)?.parent??page.root.id,generatedFor:item.id};
+      const button={id,type:'Button',title:captions[action],action,parent:parentOf(item),generatedFor:item.id};
       for(const [key,value] of Object.entries({target,createEntity,seed,variant,source:item.source,visibleIf:item.visibleIf,enabledIf:item.enabledIf,visibleWhen:item.visibleWhen,enabledWhen:item.enabledWhen}))
         if(value!==undefined)button[key]=value;
       expanded.push(widget,button);
@@ -165,7 +176,7 @@ const StudioAssistantScreens = (() => {
     for(const item of items) {
       if(item.id===page.root.id) throw Error('Корень страницы зарезервирован для компоновки.');
       const old=records.get(item.id);
-      records.set(item.id,{item,native:old?.native,parent:item.parent??old?.parent??page.root.id});
+      records.set(item.id,{item,native:old?.native,parent:parentOf(item)});
     }
     const children=new Map();
     for(const [id,r] of records) if(r.parent!==null) {
@@ -214,7 +225,7 @@ const StudioAssistantScreens = (() => {
     unique(screens,'id','Страницы');
     const destinations=new Set(screens.flatMap(s=>(s.components||[]).filter(n=>n.action==='navigate').map(n=>n.target)));
     if(screens.filter(s=>s.home).length>1) throw Error('Выберите одну стартовую страницу.');
-    for(const s of screens) {
+    for(const [screenIndex,s] of screens.entries()) {
       const cls=entity(model,s.entity), pages=Pages.list(model), old=pages.find(p=>p.id===s.id);
       const route=model.navigation?.registers?.find(r=>r.id===s.id);
       if(route && route.cls!==cls.id)throw Error('Маршрут '+s.id+' уже связан с другим классом.');
@@ -241,7 +252,7 @@ const StudioAssistantScreens = (() => {
         const month=monthValue(page.params[condition.param]);
         if(month!==null){page.params[condition.param]=month;(page.paramInputs??={})[condition.param]='month';}
       }
-      page.sources=sourcesFor(model,page,s.sources||[]);
+      page.sources=sourcesFor(model,page,s.sources||[],screenIndex);
       page.root=tree(model,page,s.components||[]);
       if (!old) {
         const leaves=[];

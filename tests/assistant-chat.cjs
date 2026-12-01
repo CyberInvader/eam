@@ -63,6 +63,7 @@ function open(id,plan,applyPlan) {
   ui.touch();
   const migrated=open('airport',plan,apply);
   assert.equal(migrated.thread.messages.at(-2).state,'archived');assert.equal(migrated.latestPlan,undefined);
+  assert.equal(migrated.visibleMessages.length,0);assert.equal(migrated.thread.title,'Новый чат');
   migrated.thread.draft='Добавь поле';await migrated.send();assert.equal(received.at(-1).projectId,'airport');
   assert.equal(received.at(-1).history.length,0);
   assert.equal(received.at(-1).requirements,'');

@@ -17,8 +17,19 @@ const StudioAssistantChat = (() => {
       if(value?.version===1&&Array.isArray(value.threads)&&value.threads.length&&value.threads.every(t=>t?.id&&
         Array.isArray(t.messages)&&Array.isArray(t.files)&&typeof t.draft==='string')){
         if(!value.threads.some(t=>t.id===value.active))value.active=value.threads[0].id;
-        for(const thread of value.threads)for(const m of thread.messages){
-          if(m.state==='pending'&&(m.proposal?.mode!=='extend'||m.proposal.contextId!==id))m.state='archived';
+        for(const thread of value.threads){
+          for(const m of thread.messages){
+            if(m.state==='pending'&&(m.proposal?.mode!=='extend'||m.proposal.contextId!==id))m.state='archived';
+          }
+          const local=scopedMessages(thread.messages,id);
+          if(local.length!==thread.messages.length){
+            thread.title=(local.find(m=>m.role==='user')?.text||'Новый чат').slice(0,48);
+            if(thread.composerProjectId!==id){
+              if(thread.draft||thread.files.length)thread.legacyComposer={draft:thread.draft,files:thread.files};
+              thread.draft='';thread.files=[];
+            }
+          }
+          thread.composerProjectId=id;
         }
         return value;
       }
@@ -48,9 +59,10 @@ const StudioAssistantChat = (() => {
       status:'',streamText:'',streamPhase:'',requestToken:0,aborter:null,live:true,dragActive:false,chosenFile:null};},
     computed:{
       thread(){return this.store.threads.find(t=>t.id===this.store.active)||this.store.threads[0];},
+      visibleMessages(){return scopedMessages(this.thread.messages,this.projectId);},
       busy(){return !!this.pending||this.reading;},
       canSend(){return !this.busy&&(!!this.thread.draft.trim()||this.thread.files.length>0);},
-      latestPlan(){return scopedMessages(this.thread.messages,this.projectId).reverse().find(m=>m.proposal&&m.state==='pending');},
+      latestPlan(){return [...this.visibleMessages].reverse().find(m=>m.proposal&&m.state==='pending');},
       accepted(){return StudioAssistantFiles.accepted;},
 
     },
@@ -59,7 +71,7 @@ const StudioAssistantChat = (() => {
     },
     methods:{
       persist(){
-        try{localStorage.setItem(conversationKey(this.projectId),JSON.stringify(this.store));this.storageNotice='';}
+        try{this.thread.composerProjectId=this.projectId;localStorage.setItem(conversationKey(this.projectId),JSON.stringify(this.store));this.storageNotice='';}
         catch{this.storageNotice='История этой беседы доступна до закрытия страницы. Хранилище браузера заполнено или отключено.';}
       },
       touch(){this.thread.updated=stamp();this.persist();},
@@ -163,7 +175,7 @@ const StudioAssistantChat = (() => {
         const request={prompt,files:inputs,projectId:this.projectId,useDefaults};
         const history=context.filter(m=>!['error','cancelled','replaced','archived'].includes(m.state)).slice(-16).map(m=>({
           role:m.role,text:(m.proposal?(m.state==='applied'?'[Применено в dev] ':'[Предложение ожидает применения] '):'')+m.text}));
-        if(!thread.messages.length)thread.title=this.shorten(answer);
+        if(!context.length)thread.title=this.shorten(answer);
         const user=this.message('user',answer,{files});
         thread.messages.push(user);thread.draft='';thread.files=[];this.chosenFile=null;
         this.pending='plan';this.streamText='';this.streamPhase='Помощник готовит ответ…';this.error='';this.status='';this.aborter=new AbortController();const token=++this.requestToken;
@@ -201,7 +213,7 @@ const StudioAssistantChat = (() => {
       acceptProposal(proposal,request){
         if(!proposal?.id||!Array.isArray(proposal.operations)||!proposal.operations.length)throw Error('План не содержит операций Studio. Уточните классы, поля или требуемое изменение.');
         if(proposal.contextId!==this.projectId||proposal.mode!=='extend')throw Error('Сформируйте план для открытого проекта.');
-        const existing=this.thread.messages.find(m=>m.proposal?.id===proposal.id);
+        const existing=this.visibleMessages.find(m=>m.proposal?.id===proposal.id);
         if(existing&&existing.state==='applied'){
           this.thread.messages.push(this.message('assistant','Такой план уже применён в этой беседе.'));return;
         }
@@ -258,7 +270,7 @@ const StudioAssistantChat = (() => {
       <div class="ach-workspace">
         <div class="ach-context"><span><ic n="FolderKanban"></ic>{{appName}}</span><span title="Сохранённая рабочая версия открытого приложения до публикации">В приложении · {{model?.classes?.length||0}} БО · {{model?.tables?.length||0}} табл. · {{model?.pages?.length||0}} стр.<template v-if="latestPlan"> · есть неприменённое предложение</template></span></div>
         <div ref="messages" class="ach-log" role="region" aria-label="Сообщения беседы" tabindex="0">
-          <div v-if="!thread.messages.length" class="ach-welcome">
+          <div v-if="!visibleMessages.length" class="ach-welcome">
             <div class="ach-emblem" aria-hidden="true"><span><ic n="Sparkles"></ic></span></div>
             <h2>Что добавим в «{{appName}}»?</h2>
             <p>Опишите изменение или приложите техническое задание. План будет подготовлен для черновика этого проекта.</p>
@@ -267,13 +279,13 @@ const StudioAssistantChat = (() => {
               <button type="button" @click="suggestEntity"><ic n="Box"></ic><span><b>Дополнить модель</b><small>Добавить объект и поля</small></span><ic n="ArrowUpRight"></ic></button>
             </div>
           </div>
-          <article v-for="m in thread.messages" :key="m.id" :class="['ach-message','ach-'+m.role]">
+          <article v-for="m in visibleMessages" :key="m.id" :class="['ach-message','ach-'+m.role]">
             <div class="ach-who"><span class="ach-avatar"><ic :n="m.role==='user'?'CircleUserRound':'Sparkles'"></ic></span>
               <b>{{m.role==='user'?'Вы':'Помощник Studio'}}</b><time :datetime="m.at">{{formatTime(m.at)}}</time></div>
             <div class="ach-message-body">
               <p v-if="m.text" class="ach-bubble">{{m.text}}</p>
               <details v-if="m.diagnostics?.length" class="ach-oplist"><summary>Подробности проверки</summary><ul><li v-for="d in m.diagnostics" :key="d">{{d}}</li></ul></details>
-              <div v-if="m.state==='clarification'&&m.id===thread.messages.at(-1)?.id&&m.choices?.length" class="ach-answer-choices"><button v-for="choice in m.choices" :key="choice" type="button" class="ach-utility" :disabled="busy" @click="answerChoice(choice)">{{choice}}</button></div>
+              <div v-if="m.state==='clarification'&&m.id===visibleMessages.at(-1)?.id&&m.choices?.length" class="ach-answer-choices"><button v-for="choice in m.choices" :key="choice" type="button" class="ach-utility" :disabled="busy" @click="answerChoice(choice)">{{choice}}</button></div>
               <div v-if="m.files?.length" class="ach-attachments"><button v-for="f in m.files" :key="f.name" type="button" :aria-label="'Посмотреть текст '+f.name" @click="previewFile(f)"><ic n="FileText"></ic>{{f.name}}</button></div>
               <div v-if="m.proposal" class="ach-plan">
                 <div class="ach-plan-heading"><span class="ach-plan-icon"><ic n="GitBranch"></ic></span>

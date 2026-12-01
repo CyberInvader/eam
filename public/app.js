@@ -24,7 +24,6 @@ const studioGroups=[
  {name:'Управление',ids:['rights','settings','publish']}
 ].map(group=>({...group,items:group.ids.map(id=>nav.find(n=>n.id===id))}));
 const studioSections=[...nav,...utilityNav];
-const k='eam-studio-model-v2';
 function prepare(project, fresh=false) {
  for(const {m:model,rows} of [{m:project.draft},...Object.values(project.envs)]) {
    for(const cls of model.classes) Rules.defaults(cls,model);
@@ -33,21 +32,19 @@ function prepare(project, fresh=false) {
  }
  return project;
 }
-function restoredState(){try{const s=JSON.parse(localStorage.getItem(k));if(s?.projects?.[s.context]){Object.values(s.projects).forEach(project=>prepare(project));return s;}}catch{}
- let old;try{old=JSON.parse(localStorage.getItem('eam-studio-demo-v1'))}catch{}
- return {context:'main',spaces:[{id:'main',workspace:'Инжиниринг',tenant:'Северный завод',app:'Контур ТОиР'}],projects:{main:prepare(old?EAM.project(old):AirportModel.createMaintenance(),true)}}}
-const airportSpace={id:'airport',template:'airport',workspace:'Служба эксплуатации',tenant:'Аэропорт Северный',app:'Активы терминала'};
-function openProject(state,id) {
- if(id==='airport'&&!state.projects.airport)state.projects.airport=prepare(AirportModel.create());
- state.context=id;
-}
-function load() {
- const state=restoredState();
- if(!state.spaces.some(space=>space.id===airportSpace.id))state.spaces.push({...airportSpace});
- const params=typeof location!=='undefined'?new URLSearchParams(location.search):null;
- const requested=params?.get('app');
- if(requested==='airport'||state.spaces.some(s=>s.id===requested)&&Object.hasOwn(state.projects,requested))openProject(state,requested);
- return state;
+function load(){
+ let spaces=[];
+ try{
+   StudioProjectStorage.migrate();
+   spaces=StudioProjectStorage.catalog();
+   const params=new URLSearchParams(location.search);
+   const id=params.get('app')??StudioProjectStorage.last()??'main';
+   const space=spaces.find(s=>s.id===id);
+   if(!space)throw Error('В этом браузере приложение по указанной ссылке отсутствует.');
+   return {context:id,spaces,project:StudioProjectStorage.open(space)};
+ }catch(error){
+   return {context:'',spaces,project:EAM.emptyProject(),unavailable:error.message||'Не удалось открыть приложение.'};
+ }
 }
 function runtimeLink(state) {
  if(typeof location==='undefined')return false;
@@ -58,7 +55,7 @@ function initialObjectEditor(state) {
  if(typeof location==='undefined')return null;
  const query=new URLSearchParams(location.search);
  if(query.get('view')!=='objects')return null;
- const project=state.projects[state.context];
+ const project=state.project;
  const env=['stage','prod'].includes(query.get('env'))?query.get('env'):'dev';
  const model=env==='dev'?project.draft:project.envs[env].m;
  const cls=model.classes.find(c=>c.id===query.get('class'));
@@ -70,7 +67,7 @@ const app=createApp({
    const state=load(),editor=initialObjectEditor(state),runtime=runtimeLink(state);
    const query=typeof location==='undefined'?new URLSearchParams():new URLSearchParams(location.search);
    const env=runtime?(['stage','dev'].includes(query.get('env'))?query.get('env'):'prod'):(['stage','prod'].includes(query.get('env'))?query.get('env'):'dev');
-   const project=state.projects[state.context],model=runtime||env!=='dev'?project.envs[env].m:project.draft;
+   const project=state.project,model=runtime||env!=='dev'?project.envs[env].m:project.draft;
    const role=ApplicationSettings.roles(model)[0];
    const studioView=studioSections.find(n=>n.id===query.get('view'))?.id||'overview';
    return {state,theme:Theme.current(),studioGroups,utilityNav,commandQuery:'',commandIndex:0,entryErrors:[],subjectId:'',runtimePages:runtime&&Pages.list(model).length>0&&(model.navigation?.mode!=='registry'||!!query.get('page')),runtimePageId:runtime?query.get('page')||'':'',apiBody:'{}',apiRecord:'',comment:'',nav,types:EAM.types,system:EAM.system,page:runtime?'runtime':editor?'objects':studioView,runtimeReport:false,env,target:'stage',tableId:model.tables[0]?.id||'',classId:editor?.cls.id||model.classes[0]?.id||'',dataTab:'Таблицы',tableQuery:'',objTab:editor?.tab||'Атрибуты',role,step:1,reportIdx:0,menu:false,modal:'',buf:{},error:'',msg:'',timer:0,search:'',apiTab:'JSON Schema',apiResponse:null,apiAction:'list',selectedId:'',draftNote:'',assistantMode:'live',recordListMode:'Список'}},
@@ -84,8 +81,8 @@ const app=createApp({
  })},
  navigationPages(){return this.m.navigation?.mode==='pages'?this.visibleRuntimePages:[]},
  activePage(){return this.navigationPages.find(p=>p.id===this.runtimePageId)||this.navigationPages.find(p=>p.id===this.m.navigation?.home)||this.navigationPages[0]},
- p(){return this.state.projects[this.state.context]}, ctx(){return this.state.spaces.find(c=>c.id===this.state.context)},
- studio(){return this.page!=='runtime'},editable(){return this.studio&&this.env==='dev'},installed(){return this.p.envs[this.env]},
+ p(){return this.state.project}, ctx(){return this.state.spaces.find(c=>c.id===this.state.context)},
+ studio(){return this.page!=='runtime'},editable(){return !this.state.unavailable&&this.studio&&this.env==='dev'},installed(){return this.p.envs[this.env]},
  m(){return this.studio&&this.env==='dev'?this.p.draft:this.installed.m},t(){return this.m.tables.find(t=>t.id===this.tableId)||this.m.tables[0]},c(){return this.m.classes.find(c=>c.id===this.classId)||this.m.classes[0]},ct(){return this.m.tables.find(t=>t.id===this.c?.table)},
     searchShortcut(){return typeof navigator!=='undefined'&&/Mac|iPad|iPhone/i.test(navigator.platform||'')?'⌘ K':'Ctrl K'},
  commandItems(){
@@ -112,7 +109,7 @@ const app=createApp({
  },
  api(){const cls=this.c,sch=EAM.schema(this.m,cls);if(this.apiTab==='JSON Schema')return JSON.stringify(sch,null,2);if(this.apiTab==='GraphQL')return 'type '+cls.id+' {\n  id: ID!\n'+cls.attrs.map(a=>'  '+a.field+': '+({integer:'Int',number:'Float',boolean:'Boolean'}[sch.properties[a.field].type]||'String')+(a.required?'!':'')).join('\n')+'\n}';return 'GET    /api/v1/bo/'+cls.id+'\nPOST   /api/v1/bo/'+cls.id+'\nGET    /api/v1/bo/'+cls.id+'/{id}\nPATCH  /api/v1/bo/'+cls.id+'/{id}\nGET    /api/v1/bo/'+cls.id+'/$schema\nGET    /api/v1/bo/'+cls.id+'/{id}/$form\nGET    /api/v1/bo/'+cls.id+'/{id}/history\nPOST   /api/v1/bo/'+cls.id+'/query\nPOST   /api/v1/bo/'+cls.id+'/bulk\nPOST   /api/v1/bo/'+cls.id+'/{id}/transitions/{transition}';}
  },
- mounted(){if(!this.studio){
+ mounted(){if(this.state.unavailable)return;if(!this.studio){
    this.roleChange(this.role);
    const route=this.visibleRuntimePages.find(p=>p.id===(this.runtimePageId||this.m.navigation?.home))||this.visibleRuntimePages[0];
    if(route?.kind==='registry'&&(this.runtimePageId||this.m.navigation?.mode!=='registry'))this.showRuntimePage(route.id);
@@ -127,9 +124,14 @@ const app=createApp({
    });
  },menu(value){
    this.$nextTick(()=>{if(value)document.querySelector('.rail-close')?.focus();else if(!this.modal&&this.$refs.menuButton?.offsetWidth)this.$refs.menuButton.focus({preventScroll:true});});
- },objTab(){if(this.page==='objects')this.syncAddress()},classId(){if(this.page==='objects')this.syncAddress()},state:{deep:true,handler(v){try{localStorage.setItem(k,JSON.stringify(v))}catch{this.notify('Хранилище браузера заполнено. Экспортируйте Package.')}}}},
+ },objTab(){if(this.page==='objects')this.syncAddress()},classId(){if(this.page==='objects')this.syncAddress()},p:{deep:true,handler(){this.persistProject();}}},
  methods:{
  ...StudioAssistantIntegration,
+ persistProject(){
+   if(this.state.unavailable)return false;
+   try{StudioProjectStorage.save(this.state.context,this.p);return true;}
+   catch(error){this.notify(error.message||'Не удалось сохранить открытое приложение.');return false;}
+ },
  setWindowTitle(){document.title=(this.studio?this.title+' · EAM Studio':this.ctx.app+' · EAM Runtime')},
  openSearch(){if(!this.studio||(this.modal&&this.modal!=='commands')||(!this.modal&&document.querySelector('[aria-modal="true"]')))return;this.commandQuery='';this.commandIndex=0;this.open('commands')},
  moveCommand(delta){const count=this.commandItems.length;if(!count)return;this.commandIndex=(this.commandIndex+delta+count)%count;this.$nextTick(()=>document.getElementById('studio-command-'+this.commandIndex)?.scrollIntoView({block:'nearest'}))},
@@ -178,7 +180,7 @@ const app=createApp({
    if(url.href!==location.href)history.replaceState(null,'',url);
  },
  notify(m){this.msg=m;clearTimeout(this.timer);this.timer=setTimeout(()=>this.msg='',3500)},
- open(kind,defaults={}){this.entryErrors=[];this.comment='';this.modal=kind;this.buf={...defaults};this.error='';this.menu=false},
+ open(kind,defaults={}){if(kind==='context')this.state.spaces=StudioProjectStorage.catalog();this.entryErrors=[];this.comment='';this.modal=kind;this.buf={...defaults};this.error='';this.menu=false},
  chooseEnv(v){this.tableQuery='';this.env=v;if(!this.roles.includes(this.role))this.role=this.roles[0];this.modal='';this.selectedId='';this.reportIdx=0;this.search='';this.syncAddress()},
  chooseClass(id,sync=true){this.runtimePageId='';this.runtimePages=false;this.apiRecord='';this.apiBody='{}';this.apiResponse=null;this.runtimeReport=false;this.classId=id;this.selectedId='';this.search='';this.error='';if(sync&&!this.studio)this.syncAddress()},
 
@@ -369,16 +371,25 @@ const app=createApp({
  switchProject(id){
    const inAssistant=this.page==='assistant';
    this.assistantMode='live';
-   openProject(this.state,id);this.env='dev';this.target='stage';this.runtimePageId='';this.subjectId='';this.role=this.p.draft.roles?.[0]||EAM.roles[0];
+   const spaces=StudioProjectStorage.catalog(),space=spaces.find(s=>s.id===id);
+   if(!space){this.notify('Приложение отсутствует в каталоге.');return false;}
+   if(!this.persistProject())return false;
+   try{this.state={context:id,spaces,project:StudioProjectStorage.open(space)};}
+   catch(error){this.notify(error.message);return false;}
+   this.buf={};this.entryErrors=[];this.comment='';this.draftNote='';this.commandQuery='';this.apiBody='{}';this.apiRecord='';this.apiResponse=null;this.apiTab='JSON Schema';
+   clearTimeout(this.timer);this.msg='';
+   this.env='dev';this.target='stage';this.runtimePageId='';this.subjectId='';this.role=ApplicationSettings.roles(this.p.draft)[0];
    this.dataTab='Таблицы';this.tableId=this.p.draft.tables[0]?.id||'';this.classId=this.p.draft.classes[0]?.id||'';this.objTab='Атрибуты';this.reportIdx=0;this.tableQuery='';
-   this.go(inAssistant?'assistant':this.p.draft.classes.length?'overview':'data');
+   this.go(inAssistant?'assistant':this.p.draft.classes.length?'overview':'data');return true;
  },
  createContext(){
    const b=this.buf;if(!b.app?.trim()||!b.tenant?.trim()||!b.workspace?.trim()){this.error='Заполните все три названия.';return}
    const id=crypto.randomUUID(),template=b.template||'blank';
    const project=template==='airport'?AirportModel.create():template==='maintenance'?AirportModel.createMaintenance():EAM.emptyProject();
-   this.state.spaces.push({id,app:b.app.trim(),tenant:b.tenant.trim(),workspace:b.workspace.trim(),template});
-   this.state.projects[id]=prepare(project,true);this.switchProject(id);this.notify('Приложение создано');
+   if(!this.persistProject())return;
+   try{StudioProjectStorage.create({id,app:b.app.trim(),tenant:b.tenant.trim(),workspace:b.workspace.trim(),template},prepare(project,true));}
+   catch(error){this.error=error.message;return;}
+   if(this.switchProject(id))this.notify('Приложение создано');
  },
  publish(){if(!this.ensureEdit()||!this.changes.length)return;
  const release=this.releaseModel;
@@ -424,7 +435,7 @@ const app=createApp({
    reader.onload=()=>{if(this.installed!==env||this.role!==role||this.record!==row)return;
      (row.files??=[]).push({id:crypto.randomUUID(),name:file.name,bytes:file.size,content:reader.result});
      ObjectStore.event(env,cls,row,'attached',role);this.notify('Вложение сохранено')};
-   reader.onerror=()=>{this.error='Не удалось прочитать файл.'};reader.readAsDataURL(file);
+   reader.onerror=()=>{if(this.installed===env&&this.record===row)this.error='Не удалось прочитать файл.'};reader.readAsDataURL(file);
  },
  archiveRecord(){
    const row=this.record;if(!row||!this.c.softDelete||!this.perms.update)return;
@@ -441,10 +452,14 @@ const app=createApp({
  download(name,body,type){const url=URL.createObjectURL(new Blob([body],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},
  async readPackage(file){
    this.buf.definitions=null;this.error='';
+   const buffer=this.buf,projectId=this.ctx.id,readId=Symbol();
+   this._packageReadId=readId;
+   const current=()=>this.ctx.id===projectId&&this.buf===buffer&&this._packageReadId===readId&&this.modal==='packageImport';
    if(!file)return;
    try{
      if(file.size>4000000)throw Error('Файл превышает лимит демо в 4 МБ.');
-     const pack=JSON.parse(await file.text()), model=pack.definitions;
+     const contents=await file.text();if(!current())return;
+     const pack=JSON.parse(contents), model=pack.definitions;
      if(pack.formatVersion!=null&&pack.formatVersion!==1)throw Error('Версия формата Package не поддерживается.');
      if(!model||!['classes','tables','relations','reports'].every(k=>Array.isArray(model[k])))throw Error('Ожидаются определения приложения EAM.');
      AirportModel.upgrade(model);
@@ -462,7 +477,7 @@ const app=createApp({
      if(model.relations.some(r=>!ids.has(r.from)||!ids.has(r.to)))throw Error('Связь ссылается на отсутствующую таблицу.');
      const issues=this.definitionIssues(model);if(issues.length)throw Error(issues.map(e=>(e.path||e.pointer)+' '+e.message).join(' · '));
      this.buf.definitions=model;this.buf.app=pack.app||'Импорт приложения';
-   }catch(e){this.error=e.message}
+   }catch(e){if(current())this.error=e.message}
  },
  importPackage(){
    if(!this.editable||!this.buf.definitions||!this.buf.app.trim())return;
@@ -471,12 +486,14 @@ const app=createApp({
    for(const env of Object.values(project.envs)){
      env.rows=Object.fromEntries(model.classes.map(c=>[c.id,[]]));env.log=[];
    }
-   this.state.spaces.push({id,workspace:this.ctx.workspace,tenant:this.ctx.tenant,template:'import',app:this.buf.app.trim()});
-   this.state.projects[id]=prepare(project);this.switchProject(id);this.go('publish');
+   if(!this.persistProject())return;
+   try{StudioProjectStorage.create({id,workspace:this.ctx.workspace,tenant:this.ctx.tenant,template:'import',app:this.buf.app.trim()},prepare(project));}
+   catch(error){this.error=error.message;return;}
+   if(!this.switchProject(id))return;this.go('publish');
    this.notify('Определения импортированы в новый черновик');
  },
  pkg(){this.download(this.airport?'airport-package.json':'eam-package.json',JSON.stringify({formatVersion:1,app:this.ctx.app,env:this.env,definitions:this.m},null,2),'application/json')},
- reset(){this.state.projects[this.state.context]=prepare(this.airport?AirportModel.create():AirportModel.createMaintenance(),true);this.switchProject(this.state.context);this.notify('Демонстрационные данные восстановлены')},
+ reset(){if(!this.airport&&this.ctx.template!=='maintenance'&&this.ctx.id!=='main')return;this.state.project=prepare(this.airport?AirportModel.create():AirportModel.createMaintenance(),true);this.switchProject(this.state.context);this.notify('Демонстрационные данные восстановлены')},
  },
 });
 app.component('ic',{props:['n'],render(){return h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'},(iconPaths[this.n]||[]).map(([t,a])=>h(t,a)))}});

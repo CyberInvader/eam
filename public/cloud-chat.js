@@ -129,10 +129,23 @@ const StudioCloudChat=(()=>{
          failed.diagnostics=[...diagnostics];throw failed;
        }
        feedback=JSON.stringify({error:issue,previousIssues:[...diagnostics].slice(0,-1),specification:result.specification});
-       if(feedback.length>14000)feedback=JSON.stringify({error:issue,previousIssues:[...diagnostics].slice(0,-1),
-         rejectedComponents:(result.specification?.screens||[]).flatMap(p=>(p.components||[]).filter(n=>issue.includes(n.title)).map(n=>({page:p.id,node:n}))).slice(0,3).map(v=>JSON.stringify(v).slice(0,900)),
-         sections:Object.keys(result.specification||{}),
-         instruction:'Сформируйте полную исправленную спецификацию по исходному ТЗ с учётом ошибки. Сохраните все запрошенные сценарии.'});
+       if(feedback.length>14000){
+         const screens=Array.isArray(result.specification?.screens)?result.specification.screens:[];
+         const fragments=[];
+         for(const match of issue.matchAll(/\/screens\/(\d+)\/(components|sources)\/(\d+)\b/g)){
+           const [,index,section,position]=match,page=screens[index];
+           const value=page?.[section]?.[position];
+           if(value)fragments.push({page:page.id,path:match[0],definition:value});
+         }
+         if(!fragments.length)for(const page of screens){
+           if(!Array.isArray(page?.components))continue;
+           for(const node of page.components)if(node?.title&&issue.includes(node.title))fragments.push({page:page.id,definition:node});
+         }
+         feedback=JSON.stringify({error:issue,previousIssues:[...diagnostics].slice(0,-1),
+           rejectedDefinitions:fragments.slice(0,4).map(v=>JSON.stringify(v).slice(0,1100)),
+           sections:Object.keys(result.specification||{}),
+           instruction:'Сформируйте полную исправленную спецификацию по исходному ТЗ с учётом ошибки. Сохраните все запрошенные сценарии.'});
+       }
        input.onProgress?.({type:'reset',text:'Исправляю план по результату проверки Studio…'});
      }
    }

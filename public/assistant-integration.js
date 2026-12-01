@@ -71,16 +71,14 @@ const StudioAssistantIntegration = {
     if(!this.editable)throw Error('Применение разрешено только в dev.');
     const {space,project}=this.assistantContext(proposal.contextId);
     const id=space.id;
-    const saved=JSON.parse(localStorage.getItem(k)||'null');
-    const current=saved?.projects?.[id]||project;
+    const {project:current,raw}=StudioProjectStorage.forApply(id,project);
     if(!current.assistantReceipts?.some(r=>r.id===proposal.id)&&proposal.baseVersion!==StudioAssistantTools.revision(project.draft))
       throw Error('Черновик изменился. Сформируйте план на актуальной версии.');
     const result=StudioAssistantTools.apply(proposal,{project:current,contextId:id,editable:true});
     const issues=this.definitionIssues(result.project.draft);
     if(issues.length)throw Error(issues.map(x=>x.message).join('\n'));
-    const state={...this.state,spaces:saved?.spaces||this.state.spaces,projects:{...this.state.projects,...saved?.projects,[id]:result.project}};
-    try{localStorage.setItem(k,JSON.stringify(state));}catch{throw Error('Не удалось сохранить черновик в браузере. Экспортируйте проекты и освободите место.');}
-    this.state=state;
+    StudioProjectStorage.commit(id,result.project,raw);
+    this.state.project=result.project;
     return {projectId:id,appName:space.app,replayed:result.replayed};
   },
   openAssistantRuntime(result){

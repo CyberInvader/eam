@@ -4,13 +4,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 const dist = path.join(__dirname, '..', 'public');
 const ids = Array.from(fs.readFileSync(path.join(dist,'index.html'),'utf8').matchAll(/<script src="([^"]+\.js)"/g),m=>m[1]);
-const storage = new Map();
+const storage = require('./studio-empty-app.cjs').memoryStorage();
 function start(search) {
   const ctx=vm.createContext({
     console,structuredClone,crypto:require('node:crypto').webcrypto,URL,URLSearchParams,
     document:{documentElement:{dataset:{}},querySelector:()=>null},
     location:new URL('https://example.test/'+search),history:{replaceState(){}},
-    localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
+    localStorage:storage,
     setTimeout:()=>1,clearTimeout,TextEncoder,Intl
   });
   ctx.window=ctx;ctx.matchMedia=()=>({matches:false});ctx.scrollTo=()=>{};
@@ -27,12 +27,13 @@ const plant=start('').app;
 assert.equal(plant.ctx.id,'main');
 plant.m.pages[0].title='Существующий черновик';
 const key='eam-studio-model-v2';
-storage.set(key,JSON.stringify(plant.state));
+storage.removeItem('eam-studio-project-v3/main');
+storage.setItem(key,JSON.stringify({context:'main',spaces:plant.state.spaces,projects:{main:plant.p}}));
 const {app:x,api}=start('?app=airport&view=runtime');
 assert.equal(x.page,'runtime');
 assert.equal(x.env,'prod');
 assert.equal(x.ctx.id,'airport');
-assert.equal(x.state.projects.main.draft.pages[0].title,'Существующий черновик');
+assert.equal(JSON.parse(storage.getItem('eam-studio-project-v3/main')).draft.pages[0].title,'Существующий черновик');
 assert.deepEqual(Array.from(x.definitionIssues(x.m),i=>i.message),[]);
 assert.equal(x.m.classes.length,7);
 assert.equal(api.Pages.list(x.m).length,7);
@@ -86,7 +87,7 @@ assert.equal(write(inspection,{note:'Проверено'},inspectionReply.record
 assert.equal(due(),'2026-12-08');
 const cal=structuredClone(row('Calibration','CAL-002').data);
 assert.ok(write(cls('Calibration'),{...cal,equipment_id:'BHS-DEP-02'}).errors.some(e=>e.code==='ReferenceConstraint'));
-storage.set(key,JSON.stringify(x.state));
+assert(x.persistProject());
 const reopened=start('?app=airport').app;
 assert.equal(reopened.page,'overview');
 assert.equal(reopened.p.envs.prod.rows.RepairRequest.find(r=>r.id===id).step,3);

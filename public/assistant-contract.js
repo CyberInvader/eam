@@ -6,6 +6,8 @@ const StudioAgentContract = (() => {
   const field=obj({name:str,type:{type:'string',enum:['string','number','decimal','date','datetime','bool','enum','ref']},options:list(str,40),required:{type:'boolean'}},['name','type']);
   const choice=(...values)=>({type:'string',enum:values});
   const id={...str,pattern:'^[A-Za-z][A-Za-z0-9_-]{0,63}$'};
+  const parentRef={description:'ID контейнера. null помещает узел в корень. Пропущенный parent сохраняет положение существующего узла.',anyOf:[id,{type:'null'}]};
+  const acceptedParent={...parentRef,anyOf:[...parentRef.anyOf,{type:'string',maxLength:80,pattern:'^\\s*$'}]};
   const contextKey={...str,pattern:'^[A-Za-z][A-Za-z0-9_]{0,63}$'};
   const hours={type:'integer',minimum:1,maximum:8760};
   const scalar={anyOf:[{...str,maxLength:500},{type:'number'},{type:'boolean'}]};
@@ -28,14 +30,20 @@ const StudioAgentContract = (() => {
   const permission=obj({entity:str,role:str,read:{type:'boolean'},create:{type:'boolean'},update:{type:'boolean'}},['entity','role']);
   const note = {...str,maxLength:500};
   const filter = obj({field:str,op:choice('equals','different','filled','empty','gte','lte','month'),value:scalar,param:contextKey},['field','op']);
-  const viewSource = obj({
-    name:contextKey,kind:choice('bo','report','task'),entity:str,report:str,task:id,
+  const sourceOptions = {
+    name:contextKey,
     link:obj({source:contextKey,from:str,to:str,match:choice('selected','all')},['source','from','to']),
     fields:list(str,32),sort:str,direction:choice('asc','desc'),
     filters:list(filter,8)
-  },['name','kind']);
+  };
+  const boSource=obj({...sourceOptions,kind:choice('bo'),entity:str},['name','kind','entity']);
+  const reportSource=obj({...sourceOptions,kind:choice('report'),report:str},['name','kind','report']);
+  const taskSource=obj({...sourceOptions,kind:choice('task'),task:id},['name','kind']);
+  const authorSource={anyOf:[boSource,reportSource,taskSource]};
+  // Older proposals may also identify the business object behind a report.
+  const acceptedSource={anyOf:[boSource,{...reportSource,properties:{...reportSource.properties,entity:str}},taskSource]};
   const component = obj({
-    id, parent:id, before:id, type:choice('Section','Split','Grid','Sidebar','Tabs','Card','Table','Tree','Timeline','Kanban',
+    id, parent:parentRef, before:id, type:choice('Section','Split','Grid','Sidebar','Tabs','Card','Table','Tree','Timeline','Kanban',
       'KPI','Chart','Report','Detail','Status','Transitions','Approval','History','AutoForm','Input','Number','Select',
       'Checkbox','Text','Date','DateTime','Lookup','Button'),
     title:str,source:contextKey,columns:list(str,32),field:str,report:str,action:choice('detail','edit','create','save','transition','task','navigate','export'),
@@ -45,7 +53,7 @@ const StudioAgentContract = (() => {
   },['id','type','title']);
   const screen = obj({id,title:str,entity:str,kind:choice('custom','dashboard','wizard','list','card'),home:{type:'boolean'},
     roles:list(str,16),density:choice('normal','compact'),params:list(obj({key:contextKey,label:str,value:{anyOf:[scalar,choice('')]}},['key','label']),16),
-    sources:list(viewSource,24),components:list(component,80)
+    sources:list(acceptedSource,24),components:list({...component,properties:{...component.properties,parent:acceptedParent}},80)
   },['id','title','entity']);
   const refCheck = obj({entity:str,field:str,relatedField:str,localField:str,equals:scalar,message:note},['entity','field','relatedField','message']);
   const schedule = obj({entity:str,planField:str,dateField:str,dueField:str,frequencyField:str,runAs:str,
@@ -88,7 +96,7 @@ const StudioAgentContract = (() => {
     typedVariant(component,['Report'],common,['report']),
     typedVariant(component,['Button'],common,['action','variant','target','createEntity','seed'],['action'])
   ]};
-  const authorScreen={...screen,properties:{...screen.properties,components:list(uiComponent,80)}};
+  const authorScreen={...screen,properties:{...screen.properties,sources:list(authorSource,24),components:list(uiComponent,80)}};
   authoringSchema.properties.screens=list(authorScreen,16);
   function question(spec){
     if(!spec?.clarification)return null;
@@ -97,7 +105,24 @@ const StudioAgentContract = (() => {
   }
   function validate(input,shape=schema,path='') {
     const errors=[],issue=message=>errors.push({path:path||'/',message});
-    if(shape.anyOf){if(!shape.anyOf.some(option=>!validate(input,option,path).length))issue('Нужно строковое, логическое или числовое значение.');}
+    if(shape===acceptedParent||shape===parentRef){
+      if(input===null)return [];
+      if(shape===acceptedParent&&typeof input==='string'&&input.length<=80&&!input.trim())return [];
+      if(validate(input,id,path).length)issue('Укажите id контейнера до 64 символов (латинская буква, затем буквы, цифры, дефис или подчёркивание) либо null для корня.');
+    }else if(shape===acceptedSource||shape===authorSource){
+      if(!input||typeof input!=='object'||Array.isArray(input))issue('Укажите объект источника.');
+      else{
+        const variant=shape.anyOf.find(option=>option.properties.kind.enum.includes(input.kind));
+        if(!variant)return [{path:path+'/kind',message:'Укажите тип источника: bo, report или task.'}];
+        const binding={bo:'entity',report:'report',task:'task'}[input.kind];
+        for(const error of validate(input,variant,path)){
+          const key=error.path.slice(path.length+1);
+          if(['entity','report','task'].includes(key)&&(!Object.hasOwn(variant.properties,key)||!Object.hasOwn(input,key))){
+            errors.push({path:error.path,message:'Источник «'+(input.name||'?')+'» ('+input.kind+') использует '+binding+'. '+error.message});
+          }else errors.push(error);
+        }
+      }
+    }else if(shape.anyOf){if(!shape.anyOf.some(option=>!validate(input,option,path).length))issue('Нужно строковое, логическое или числовое значение.');}
     else if(shape.type==='number'){if(!Number.isFinite(input))issue('Требуется конечное число.');}
     else if(shape.enum){if(!shape.enum.includes(input))issue('Допустимые значения: '+shape.enum.join(', '));}
     else if(shape.type==='string'){if(typeof input!=='string'||!input.trim()||input.length>shape.maxLength)issue('Укажите текст длиной до '+shape.maxLength+' символов.');else if(shape.pattern&&(!new RegExp(shape.pattern).test(input)||input in Object.prototype||input==='prototype'))issue('Недопустимый идентификатор.');}

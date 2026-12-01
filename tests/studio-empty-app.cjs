@@ -14,7 +14,10 @@ function instance(component, props = {}) {
   return state;
 }
 
-function boot(storage = {getItem: () => null, setItem() {}}, browser = {}) {
+function memoryStorage(){
+  return Object.create({getItem(k){return Object.hasOwn(this,k)?this[k]:null;},setItem(k,v){this[k]=String(v);},removeItem(k){delete this[k];}});
+}
+function boot(storage = memoryStorage(), browser = {}) {
   const dist = path.join(__dirname, '..', 'public');
   const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
   const components = new Map();
@@ -23,7 +26,7 @@ function boot(storage = {getItem: () => null, setItem() {}}, browser = {}) {
     ...browser, console, URL, URLSearchParams, TextEncoder, Intl, structuredClone,
     crypto: require('node:crypto').webcrypto,
     document: {documentElement: {dataset: {}}, querySelector: () => null, ...browser.document},
-    history: {replaceState() {}}, location: new URL('https://studio.example.test/'),
+    history: {replaceState() {}}, location: browser.location||new URL('https://studio.example.test/'),
     localStorage: storage, setTimeout: () => 1, clearTimeout,
     matchMedia: () => ({matches: false}), scrollTo() {},
     Vue: {h() {}, createApp(options) {
@@ -247,5 +250,5 @@ function addWorkflow(editor) {
   return ids;
 }
 
-module.exports = {boot, instance, saveForm, publish};
+module.exports = {memoryStorage,boot, instance, saveForm, publish};
 if (require.main === module) acceptance().catch(error => { console.error(error); process.exitCode = 1; });
