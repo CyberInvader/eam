@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ТЗ · Учёт оборудования багажного комплекса аэропорта</title>
+<style>
+:root{color-scheme:light;--ink:#202921;--secondary:#4b5950;--line:#d9e0d7;--accent:#365b42;--wash:#f2f5ef}
+*{box-sizing:border-box}
+body{margin:0;background:#f8f9f6;color:var(--ink);font:16px/1.52 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:auto;padding:26px clamp(20px,5vw,68px) 56px;background:white}
+nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:40px;padding-bottom:15px;border-bottom:1px solid var(--line)}
+nav a,button{display:inline-block;padding:6px 10px;border:1px solid var(--line);background:var(--wash);color:var(--accent);border-radius:5px;font:inherit;text-decoration:none;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+h1,h2,h3,p,ul,ol,dl{margin:0}
+header{padding:0 0 18px}
+.meta{font-size:14px;color:var(--secondary);margin-bottom:8px}
+h1{font-size:clamp(32px,6vw,54px);line-height:1.04;font-weight:690;letter-spacing:-.055em;max-width:800px}
+header p:last-child{margin-top:20px;font-size:19px;line-height:1.45;max-width:720px}
+section{border-top:1px solid var(--line);margin-top:22px;padding-top:22px}
+h2{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}
+h3{font-size:17px;margin:16px 0 5px}
+p+p{margin-top:9px}
+ul,ol{padding-left:22px}
+li+li{margin-top:5px}
+a{color:var(--accent);text-underline-offset:.18em}
+table{border-collapse:collapse;table-layout:fixed;width:100%;margin-top:12px;font-size:15px}
+th,td{vertical-align:top;text-align:left;padding:10px 9px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{font-weight:650;color:var(--secondary);background:var(--wash)}
+th:first-child,td:first-child{width:25%}
+td strong{display:block}
+.id,code{font:600 .86em/1.4 ui-monospace,monospace;color:#345358}
+.id{display:block;margin-bottom:3px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid h3{margin:0 0 4px}
+.note{padding:12px 14px;background:var(--wash);border-left:3px solid #597352;margin-top:12px}
+footer{border-top:1px solid var(--line);padding-top:14px;margin-top:30px;color:var(--secondary);font-size:13px}
+@media(max-width:620px){.grid{grid-template-columns:1fr}.acceptance,.acceptance tbody,.acceptance tr,.acceptance td{display:block;width:100%}.acceptance thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.acceptance tr{border-top:1px solid var(--line);padding:10px 0}.acceptance td{padding:3px 0;border:0}.acceptance td[data-label]::before{content:attr(data-label) " · ";font-weight:650;color:var(--secondary)}}
+@media print{@page{size:A4;margin:16mm}body,main{background:white;font:10.5pt/1.38 system-ui,sans-serif}main{padding:0;max-width:none}nav{display:none}h1{font-size:30pt}h2{font-size:15pt}header p:last-child{font-size:12pt}section{margin-top:13pt;padding-top:11pt}h2,h3,thead{break-after:avoid}tr,.grid>div,.note,li{break-inside:avoid}thead{display:table-header-group}table{font-size:9.5pt}th,td{padding:5pt}a{color:inherit}footer{margin-top:14pt}}
+</style>
+</head>
+<body><main>
+<nav aria-label="Действия документа"><a href="/?app=airport">Открыть Studio</a><a href="/?app=airport&amp;view=runtime">Рабочее приложение</a><a download="airport-brief.pdf" href="airport-brief.pdf">Скачать ТЗ в PDF</a><button type="button" onclick="window.print()">Печать</button></nav>
+<header><p class="meta">Техническое задание на демонстрационное приложение · 1 декабря 2026</p><h1>Активы багажного комплекса аэропорта</h1><p>Диспетчер должен увидеть, где установлен актив, когда его проверяли и кто устраняет дефект. Руководителю смены нужны план работ и месячная сводка по фактически проведённым проверкам.</p></header>
+<section><h2>Основание и границы</h2>
+<p>Основание для выбора процессов — закупочная документация Airports Authority of India по эксплуатации багажных конвейеров Терминала 1 аэропорта Лакхнау, контрактный период 2018–2020. В объём подрядчика входят обслуживание линий прилёта и вылета, профилактика, регистрация неисправностей и ремонт. <a href="https://www.aai.aero/system/files_force/tender/TenderDocument_10.pdf?download=1#page=172">Оригинал, PDF · стр. 172, SC-1, § 1</a></p>
+<p>Заказчик перечислил график профилактики, ежедневные записи об исправности, журналы конвейеров, учёт точности весов и ежемесячный отчёт об исправности электроустановок. Для отказов предусмотрен журнал обращений. <a href="https://www.aai.aero/system/files_force/tender/TenderDocument_10.pdf?download=1#page=182">Оригинал, PDF · стр. 182–183, SC-11 и SC-12, §§ 4–6</a></p>
+<p class="note">По этому заданию в EAM Studio собирается приложение «Активы терминала» для демонстрационного аэропорта «Северный». Состав экранов, роли, этапы согласования, метод подсчёта показателей и демонстрационные записи выбраны для прототипа. Аэропорт, адреса активов, идентификаторы и результаты проверок в приложении вымышлены.</p></section>
+<section><h2>Участники работы</h2><div class="grid"><div><h3>Диспетчер</h3><p>Находит актив, регистрирует обращение и направляет заявку на выполнение.</p></div><div><h3>Механик</h3><p>Фиксирует результат осмотра, отмечает дефект и заполняет сведения о выполненных работах.</p></div><div><h3>Мастер участка</h3><p>Контролирует назначение и завершение работ, проверяет данные наряда и итоги за месяц.</p></div></div></section>
+<section><h2>Данные и связи</h2><p>Единицей учёта служит экземпляр оборудования с собственным кодом. Одно место установки может содержать несколько активов. К активу относятся записи плана ТО, осмотров и контроля точности. Повторные осмотры одного объекта образуют историю.</p>
+<p>Обнаруженное отклонение связывается с заявкой. По назначенной заявке создаётся наряд. В обращении хранятся время и канал регистрации, оборудование и описание события. В наряде фиксируются исполнитель, причина, выполненная работа и материалы. Для весов отдельно регистрируются дата контроля, результат измерения и срок следующего контроля.</p></section>
+<section><h2>Функции и критерии приёмки</h2>
+<table class="acceptance"><thead><tr><th>Требование</th><th>Действие проверяющего</th><th>Ожидаемый результат</th></tr></thead><tbody>
+<tr><td><span class="id">АП-01</span><strong>Паспорт актива</strong></td><td data-label="Действие">На странице «Паспорта активов» выбрать <code>BHS-DEP-01</code>, затем карусель <code>BHS-ARR-01</code>. Сверить место установки и состояние.</td><td data-label="Результат">Карточка и связанные записи относятся к выбранному коду. Список активов доступен для дальнейшего выбора.</td></tr>
+<tr><td><span class="id">АП-02</span><strong>Плановое ТО</strong></td><td data-label="Действие">В разделе «План ТО» выбрать запись <code>PLAN-ARR-01</code> и действие «Записать осмотр по плану». Открыть созданную запись в сменном журнале.</td><td data-label="Результат">Осмотр сохраняет ссылки на план и актив. По правилу приложения после осмотра в срок или позже новый срок отсчитывается от фактической даты с учётом периодичности плана. Досрочная запись, повторное редактирование или осмотр без плана сохраняют прежние сроки.</td></tr>
+<tr><td><span class="id">АП-03</span><strong>Журнал смены</strong></td><td data-label="Действие">Найти осмотр <code>INS-001</code>. Сопоставить результат, дату, исполнителя и код оборудования с паспортом <code>BHS-DEP-01</code>.</td><td data-label="Результат">Запись хранит результат именно этого осмотра. Проверки других активов можно найти по их собственным идентификаторам.</td></tr>
+<tr><td><span class="id">АП-04</span><strong>Заявка и наряд</strong></td><td data-label="Действие">В «Сменном журнале» найти связанное с дефектом <code>INS-001</code> обращение <code>REQ-001</code>. Для дефектного осмотра <code>INS-010</code> вызвать «Оформить заявку по дефекту». На странице «Заявки и наряды» от имени диспетчера перевести заявку в «Назначена». Мастер участка переводит её в работу, механик заполняет наряд, диспетчер закрывает заявку.</td><td data-label="Результат">Новая заявка содержит ссылки на <code>INS-010</code> и <code>BHS-DEP-02</code>. Созданный на этапе назначения наряд сохраняет ссылку на заявку. При переходе к закрытию незаполненные обязательные сведения видны исполнителю. После их заполнения работа может быть закрыта.</td></tr>
+<tr><td><span class="id">АП-05</span><strong>Точность весов</strong></td><td data-label="Действие">Открыть раздел «Контроль точности весов», выбрать запись и сопоставить её с паспортом оборудования.</td><td data-label="Результат">У записи <code>CAL-002</code> для весов <code>SCALE-02</code> указаны 10 кг, показание 10,15 кг и заключение «Отклонение». Виден срок следующего контроля.</td></tr>
+<tr><td><span class="id">АП-06</span><strong>Месячная исправность</strong></td><td data-label="Действие">На странице «Отчёт об исправности» открыть «Параметры». Выбрать месяц <code>2026-11</code> при категории «Электрооборудование», сверить таблицу и CSV. Сменить месяц на <code>2026-12</code>. Для общего итога очистить категорию.</td><td data-label="Результат">По электрооборудованию в ноябре три проверки, из них две с результатом «Исправно» и одна с дефектом. В декабре обе проверки дали результат «Исправно». По всем категориям в ноябре выполнено пять проверок с одним дефектом, в декабре — пять с двумя дефектами. Экспорт даёт те же итоги, что и таблица.</td></tr>
+<tr><td><span class="id">АП-07</span><strong>Настройка в Studio</strong></td><td data-label="Действие">Перейти из приложения в редактор, открыть страницу и выбрать на холсте список активов и зависимый список. Проверить источники в инспекторе.</td><td data-label="Результат">Классы, атрибуты, отношения, страницы, источники, права и отчёты доступны для проверки в соответствующих разделах Studio.</td></tr>
+</tbody></table></section>
+<section><h2>Как интерпретировать месячную сводку</h2><p>В прототипе единица подсчёта — выполненный осмотр. Группы соответствуют записанным результатам проверки. Например, три записи о проверке одной линии дают три наблюдения за месяц. Для расчёта процента эксплуатационной доступности потребовались бы интервалы простоя и плановый фонд времени.</p></section>
+<section><h2>Условия демонстрации</h2><p>Модель, справочники и рабочие записи доступны в тестовом контуре Studio. Действия исполняются на данных браузера. Контур охватывает конвейеры, карусели, весы и связанное с багажным комплексом электрооборудование. Решение предназначено для проверки интерфейса, отношений между бизнес-объектами и маршрута работы персонала. Подключение к системам аэропорта, автоматический сбор показаний и промышленная эксплуатация требуют отдельного согласования и интеграции.</p></section>
+<footer>Производное задание для EAM Studio. Основание требований к учёту работ — Airports Authority of India, ARMO 2018–20, C.C.S.I. Airport, Lucknow.</footer>
+</main></body></html>

@@ -1,0 +1,6 @@
+{$STUDIO_DOMAIN} {
+	reverse_proxy studio:8080 {
+		flush_interval 50ms
+	}
+	header Strict-Transport-Security "max-age=31536000"
+}

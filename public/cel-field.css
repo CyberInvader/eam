@@ -1,0 +1,5 @@
+.cel-field{display:block;position:relative;min-width:0}
+.cel-field input{width:100%;font-family:ui-monospace,monospace}
+.cel-completions{position:absolute;top:100%;left:0;min-width:100%;max-width:min(360px,80vw);padding:3px;background:var(--panel);border:1px solid var(--control-line);border-radius:5px;z-index:6;box-shadow:0 4px 12px #0002;display:grid}
+.cel-completions button{background:transparent;color:var(--ink);font:12px/1.6 ui-monospace,monospace;text-align:left;overflow-wrap:anywhere;border:0;padding:3px 6px}
+.cel-completions button.on,.cel-completions button:hover{background:var(--wash);color:var(--active)}

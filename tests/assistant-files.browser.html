@@ -1,0 +1,30 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Studio · ТЗ из DOCX и PDF</title></head>
+<body><h1>Проверка чтения файлов технического задания</h1><p role="status" id="status">Идёт проверка…</p><pre id="details"></pre>
+<script>
+(async()=>{
+  const here=new URL('.',location.href);
+  const assets=location.pathname.includes('/tests/')?new URL('../public/',here):here;
+  for(const resource of ['model','rules','page-sources','pages','app-settings','object-store','workflow-studio','event-studio','tasklab','assistant-tools','assistant-files']){
+    const script=document.createElement('script');script.src=new URL(resource+'.js',assets);
+    await new Promise((yes,no)=>{script.onload=yes;script.onerror=no;document.head.append(script);});
+  }
+  const checks=[],expected=['Поверка приборов','Измерительный прибор','Дата поверки'];
+  for(const ext of ['docx','pdf']){
+    const fileName='assistant-requirements.'+ext;
+    const response=await fetch(new URL('fixtures/'+fileName,here));
+    if(!response.ok)throw Error(fileName+' · HTTP '+response.status);
+    const read=await StudioAssistantFiles.read(new File([await response.blob()],fileName));
+    for(const item of expected){if(!read.text.includes(item))throw Error(ext+' · Не прочитан текст «'+item+'»');}
+    const model=EAM.emptyProject().draft,contextId='session-fixture';
+    const plan=StudioAssistantTools.propose({prompt:'Собери приложение по ТЗ',requirements:read.text,model,contextId,appName:'Моя лаборатория'});
+    const generated=StudioAssistantTools.materialize(plan,{model,contextId});
+    if(plan.appName!=='Моя лаборатория'||generated.classes[0]?.name!=='Измерительный прибор'||
+       !generated.tables[0]?.fields.some(x=>x.label==='Дата поверки'&&x.type==='date'))throw Error(ext+' · Выгруженные требования не попали в модель');
+    if(ext==='docx'&&!generated.tables[0]?.fields.some(x=>x.label==='Погрешность'&&x.type==='number'))throw Error('Строка таблицы Word не попала в модель');
+    checks.push(ext.toUpperCase()+' · '+read.text.length+' символов\n'+read.text);
+  }
+  document.querySelector('#details').textContent=checks.join('\n\n');
+  document.querySelector('#status').textContent='PASS · DOCX и PDF с кириллицей → приложение, класс и типизированные поля';
+  document.body.dataset.complete='pass';
+})().catch(e=>{document.querySelector('#status').textContent='FAIL · '+(e.message||e);document.body.dataset.complete='fail';});
+</script></body></html>

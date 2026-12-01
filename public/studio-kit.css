@@ -1,0 +1,325 @@
+/* EAM Studio UI kit. Use .studio-kit-surface on a container; a data-theme="dark"
+   ancestor switches the palette. Components also support the existing Studio classes. */
+:is(#app.studio, .studio-kit-surface) {
+  --sk-canvas: #edf2f5;
+  --sk-surface: #ffffff;
+  --sk-subtle: #f3f7f9;
+  --sk-elevated: #ffffff;
+  --sk-ink: #122332;
+  --sk-text: #304754;
+  --sk-muted: #506574;
+  --sk-line: #c5d2d9;
+  --sk-hair: #dce5e9;
+  --sk-control-line: #8297a1;
+  --sk-signal: #ff8448;
+  --sk-signal-hover: #ff975d;
+  --sk-on-signal: #171e25;
+  --sk-cyan: #006879;
+  --sk-cyan-soft: #dcf4f3;
+  --sk-cyan-edge: #86bbbf;
+  --sk-iris: #65569c;
+  --sk-iris-soft: #eeebfa;
+  --sk-iris-edge: #b6abd6;
+  --sk-success: #196743;
+  --sk-success-soft: #e2f3e9;
+  --sk-warning: #835000;
+  --sk-warning-soft: #fff2d8;
+  --sk-danger: #a33148;
+  --sk-danger-soft: #ffebee;
+  --sk-font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sk-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --sk-type-title: clamp(2rem, 3.4vw, 3.125rem);
+  --sk-type-heading: 1.375rem;
+  --sk-type-body: .875rem;
+  --sk-type-meta: .6875rem;
+  --sk-radius: 7px;
+  --sk-fast: 130ms;
+  --sk-normal: 200ms;
+  --sk-hover-pass: 340ms;
+  --sk-spin-period: 700ms;
+  --sk-ease: cubic-bezier(.18,.76,.27,1);
+  --sk-shadow: 0 1px 2px rgb(15 38 54 / 8%);
+  --sk-grid: #b7cbd3;
+  --sk-overlay: rgb(12 25 38 / 57%);
+
+  --ink: var(--sk-ink);
+  --text: var(--sk-text);
+  --muted: var(--sk-muted);
+  --base: var(--sk-canvas);
+  --panel: var(--sk-surface);
+  --wash: var(--sk-subtle);
+  --line: var(--sk-line);
+  --hair: var(--sk-hair);
+  --control-line: var(--sk-control-line);
+  --input-bg: var(--sk-surface);
+  --accent: var(--sk-cyan);
+  --teal: var(--sk-cyan);
+  --active: var(--sk-cyan);
+  --lilac: var(--sk-iris-soft);
+  --ice: var(--sk-cyan-soft);
+  --acid: var(--sk-signal);
+  --selected: var(--sk-cyan-soft);
+  --selected-border: var(--sk-cyan-edge);
+  --action-bg: var(--sk-signal);
+  --action-hover: var(--sk-signal-hover);
+  --action-ink: var(--sk-on-signal);
+  --elevated: var(--sk-elevated);
+  --amber: var(--sk-warning);
+  --warning-bg: var(--sk-warning-soft);
+  --positive-bg: var(--sk-success-soft);
+  --positive-text: var(--sk-success);
+  --error-text: var(--sk-danger);
+  --error-bg: var(--sk-danger-soft);
+  --grid-dot: var(--sk-grid);
+  --wire: var(--sk-iris);
+  --surface-shadow: var(--sk-shadow);
+  --radius: var(--sk-radius);
+  --sans: var(--sk-font);
+  --mono: var(--sk-mono);
+  --source-ink: var(--sk-iris);
+  --source-line: var(--sk-iris-edge);
+  --source-wash: var(--sk-iris-soft);
+  --canvas-paper: var(--sk-subtle);
+  --canvas-dot: var(--sk-grid);
+  --state-ok: var(--sk-success);
+  --state-warning: var(--sk-warning);
+  --state-danger: var(--sk-danger);
+  --state-info: var(--sk-cyan);
+  --state-muted: var(--sk-muted);
+  color: var(--sk-ink);
+  font-family: var(--sk-font);
+  background-color: var(--sk-canvas);
+  color-scheme: light;
+}
+
+[data-theme="dark"] :is(#app.studio, .studio-kit-surface), .studio-kit-surface[data-theme="dark"] {
+  --sk-canvas: #101922;
+  --sk-surface: #17232e;
+  --sk-subtle: #1c2b37;
+  --sk-elevated: #243542;
+  --sk-ink: #edf6fa;
+  --sk-text: #d5e3e9;
+  --sk-muted: #a7b8c5;
+  --sk-line: #3a5160;
+  --sk-hair: #2e424f;
+  --sk-control-line: #697f8d;
+  --sk-signal: #ff955e;
+  --sk-signal-hover: #ffa776;
+  --sk-cyan: #64e6e2;
+  --sk-cyan-soft: #103b41;
+  --sk-cyan-edge: #3c8388;
+  --sk-iris: #b6a7ff;
+  --sk-iris-soft: #2f2c48;
+  --sk-iris-edge: #685c8c;
+  --sk-success: #84deb0;
+  --sk-success-soft: #1b382e;
+  --sk-warning: #ffd182;
+  --sk-warning-soft: #3c3021;
+  --sk-danger: #ffabb9;
+  --sk-danger-soft: #402a34;
+  --sk-grid: #3c5261;
+  --sk-overlay: rgb(3 11 19 / 74%);
+  --sk-shadow: 0 1px 2px rgb(0 0 0 / 24%);
+  color-scheme: dark;
+}
+
+:is(#app.studio, .studio-kit-surface) ::selection { background: var(--sk-cyan-soft); color: var(--sk-cyan); }
+:is(#app.studio, .studio-kit-surface) :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--sk-cyan); outline-offset: 3px;
+  box-shadow: 0 0 0 2px var(--sk-surface);
+}
+:is(#app.studio, .studio-kit-surface) :is(button, a, input, select, textarea, summary) {
+  -webkit-tap-highlight-color: transparent;
+}
+:is(#app.studio, .studio-kit-surface) :is(.sk-button, .primary, .plain):not(.pv-stage *) {
+  display: inline-flex; align-items: center; justify-content: center; gap: .48em;
+  min-height: 36px; padding: 8px 13px; font: 640 .78rem/1.25 var(--sk-font);
+  text-decoration: none; text-align: center; letter-spacing: -.012em;
+  color: var(--sk-ink); background-color: var(--sk-surface);
+  background-image: none; border: 1px solid var(--sk-control-line);
+  border-radius: var(--sk-radius); box-shadow: var(--sk-shadow);
+  cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--sk-fast) var(--sk-ease), border-color var(--sk-fast) var(--sk-ease),
+              box-shadow var(--sk-fast) var(--sk-ease), transform var(--sk-fast) var(--sk-ease);
+}
+:is(#app.studio, .studio-kit-surface) :is(.primary, .sk-button[data-variant="primary"], .intro .action):not(.pv-stage *) {
+  color: var(--sk-on-signal); background-color: var(--sk-signal);
+  border-color: var(--sk-signal);
+  background-image: linear-gradient(110deg, transparent 43%, rgb(255 255 255 / 41%) 49%, transparent 55%);
+  background-repeat: no-repeat; background-size: 240% 100%; background-position: 117% 0;
+}
+:is(#app.studio, .studio-kit-surface) .sk-button[data-variant="quiet"] {
+  background: transparent; border-color: transparent; box-shadow: none; color: var(--sk-cyan);
+}
+:is(#app.studio, .studio-kit-surface) .sk-button[data-variant="danger"] {
+  color: var(--sk-danger); background: var(--sk-danger-soft); border-color: var(--sk-danger);
+}
+@keyframes sk-button-pass { from {background-position: 117% 0;} to {background-position: -17% 0;} }
+@media (hover:hover) {
+  :is(#app.studio, .studio-kit-surface) :is(.primary,.plain,.sk-button):not(.pv-stage *):hover:enabled,
+  :is(#app.studio, .studio-kit-surface) a:is(.plain,.sk-button):hover {
+    color: var(--sk-ink); background-color: var(--sk-subtle); border-color: var(--sk-cyan);
+    box-shadow: 0 2px 0 var(--sk-cyan-edge);
+  }
+  :is(#app.studio, .studio-kit-surface) :is(.primary,.sk-button[data-variant="primary"],.intro .action):not(.pv-stage *):hover:enabled {
+    color: var(--sk-on-signal); background-color: var(--sk-signal-hover); border-color: var(--sk-signal-hover);
+    box-shadow: 0 2px 0 color-mix(in srgb, var(--sk-signal) 55%, #352721);
+    animation: sk-button-pass var(--sk-hover-pass) var(--sk-ease) 1 both;
+  }
+}
+:is(#app.studio, .studio-kit-surface) :is(.primary,.plain,.sk-button):not(.pv-stage *):active:enabled {
+  transform: translateY(1px); box-shadow: none;
+}
+:is(#app.studio, .studio-kit-surface) :is(.sk-button,.plain,.primary):not(.pv-stage *):disabled,
+:is(#app.studio, .studio-kit-surface) .sk-button[aria-disabled="true"] {
+  color: var(--sk-muted); background: var(--sk-subtle); border-color: var(--sk-line);
+  box-shadow: none; transform: none; opacity: .73; cursor: not-allowed;
+}
+:is(#app.studio, .studio-kit-surface) button[aria-busy="true"]:disabled {opacity: 1; cursor: progress;}
+:is(#app.studio, .studio-kit-surface) .sk-spinner {
+  display: inline-block; width: .9em; height: .9em; border: 2px solid currentColor;
+  border-inline-end-color: transparent; border-radius: 50%; animation: sk-turn var(--sk-spin-period) linear infinite;
+}
+@keyframes sk-turn { to {transform: rotate(360deg);} }
+
+:is(#app.studio, .studio-kit-surface) :is(.sk-field, input, select, textarea):not(:where(.pv-stage *,[type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"],.search input)) {
+  color: var(--sk-ink); background-color: var(--sk-surface);
+  border: 1px solid var(--sk-control-line); border-radius: var(--sk-radius);
+  transition: border-color var(--sk-fast) var(--sk-ease), background-color var(--sk-fast) var(--sk-ease);
+}
+:is(#app.studio, .studio-kit-surface) :is(input,select,textarea):not(.pv-stage *):is(:disabled,[readonly]) {
+  color: var(--sk-muted); background-color: var(--sk-subtle);
+}
+:is(#app.studio, .studio-kit-surface) :is(input,textarea)::placeholder {color: var(--sk-muted); opacity: .91;}
+:is(#app.studio, .studio-kit-surface) :is(input,select,textarea)[aria-invalid="true"]:not(.pv-stage *) {
+  border-color: var(--sk-danger); background-color: var(--sk-danger-soft);
+}
+:is(#app.studio, .studio-kit-surface) :is(input[type="checkbox"], input[type="radio"]) {accent-color: var(--sk-cyan);}
+:is(#app.studio, .studio-kit-surface) .sk-field {min-width:0; width:100%; min-height:38px; padding:8px 10px; font:inherit;}
+:is(#app.studio, .studio-kit-surface) .sk-panel {
+  padding:clamp(16px,2vw,25px); border:1px solid var(--sk-line); border-radius:var(--sk-radius);
+  background:var(--sk-surface); color:var(--sk-text); box-shadow:var(--sk-shadow);
+}
+:is(#app.studio, .studio-kit-surface) :is(.overlay,.pv-overlay,.scrim) {background-color:var(--sk-overlay);}
+:is(#app.studio, .studio-kit-surface) :is(.dialog,.pv-pop) {
+  border-color:var(--sk-line); box-shadow:0 22px 80px rgb(1 15 27 / 32%);
+}
+:is(#app.studio, .studio-kit-surface) .toast {
+  color:var(--sk-ink); background:var(--sk-elevated); border:1px solid var(--sk-line);
+  border-inline-start:3px solid var(--sk-cyan); box-shadow:0 6px 24px rgb(2 24 42 / 21%);
+}
+:is(#app.studio, .studio-kit-surface) .toast > svg {color:var(--sk-cyan);}
+:is(#app.studio, .studio-kit-surface) :is(.sk-table,.fields-panel table) {font-variant-numeric:tabular-nums;}
+:is(#app.studio, .studio-kit-surface) .sk-table {width:100%; border-collapse:collapse; color:var(--sk-text);}
+:is(#app.studio, .studio-kit-surface) .sk-table :is(th,td) {padding:10px 12px; text-align:start; border-bottom:1px solid var(--sk-hair);}
+:is(#app.studio, .studio-kit-surface) .sk-table th {background:var(--sk-subtle); color:var(--sk-muted); font:620 .72rem/1.3 var(--sk-font);}
+:is(#app.studio, .studio-kit-surface) .sk-badge, :is(#app.studio, .studio-kit-surface) .sk-feedback {
+  --sk-status-fg:var(--sk-cyan); --sk-status-bg:var(--sk-cyan-soft);
+  color:var(--sk-status-fg); background-color:var(--sk-status-bg);
+}
+:is(#app.studio, .studio-kit-surface) :is(.sk-badge,.sk-feedback)[data-tone="success"] {--sk-status-fg:var(--sk-success);--sk-status-bg:var(--sk-success-soft);}
+:is(#app.studio, .studio-kit-surface) :is(.sk-badge,.sk-feedback)[data-tone="warning"] {--sk-status-fg:var(--sk-warning);--sk-status-bg:var(--sk-warning-soft);}
+:is(#app.studio, .studio-kit-surface) :is(.sk-badge,.sk-feedback)[data-tone="danger"] {--sk-status-fg:var(--sk-danger);--sk-status-bg:var(--sk-danger-soft);}
+:is(#app.studio, .studio-kit-surface) :is(.sk-badge,.sk-feedback)[data-tone="neutral"] {--sk-status-fg:var(--sk-muted);--sk-status-bg:var(--sk-subtle);}
+:is(#app.studio, .studio-kit-surface) .sk-badge {
+  display:inline-flex; align-items:center; gap:6px; padding:4px 7px; border-radius:4px;
+  font:630 .7rem/1.3 var(--sk-font);
+}
+:is(#app.studio, .studio-kit-surface) .sk-badge::before {content:""; flex:none; width:6px; height:6px; background:currentColor; border-radius:1px;}
+:is(#app.studio, .studio-kit-surface) .sk-feedback {
+  display:flex; align-items:flex-start; gap:8px; padding:11px 13px;
+  border-inline-start:3px solid var(--sk-status-fg); border-radius:3px;
+}
+:is(#app.studio, .studio-kit-surface) .sk-feedback > svg {flex:none;}
+:is(#app.studio, .studio-kit-surface) .sk-segments {
+  display:inline-flex; flex-wrap:wrap; align-items:center; gap:3px;
+  padding:3px; border:1px solid var(--sk-line); border-radius:var(--sk-radius); background:var(--sk-subtle);
+}
+:is(#app.studio, .studio-kit-surface) .sk-segments button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid transparent;
+  min-height:31px; padding:6px 11px; font:580 .75rem/1.25 var(--sk-font);
+  border-radius:4px; color:var(--sk-muted); background:transparent; cursor:pointer;
+  transition:color var(--sk-fast),background-color var(--sk-fast),border-color var(--sk-fast);
+}
+:is(#app.studio, .studio-kit-surface) .sk-segments button:is([aria-pressed="true"],[aria-selected="true"]) {
+  color:var(--sk-cyan); background:var(--sk-surface); border-color:var(--sk-cyan-edge); box-shadow:var(--sk-shadow);
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(#app.studio,.studio-kit-surface), :is(#app.studio,.studio-kit-surface) *, :is(#app.studio,.studio-kit-surface) *::before,
+  :is(#app.studio,.studio-kit-surface) *::after {
+    scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important;
+  }
+  :is(#app.studio,.studio-kit-surface) :is(.primary,.plain,.sk-button):active:enabled {transform:none;}
+}
+@media(forced-colors:active) {
+  :is(#app.studio,.studio-kit-surface) :is(button,a,summary,input,select,textarea):focus-visible {outline:2px solid Highlight;box-shadow:none;}
+  :is(#app.studio,.studio-kit-surface) .sk-badge::before {background:CanvasText;}
+}
+
+/* One control frame for text, search and native single selection. */
+:is(#app.studio,.studio-kit-surface) {
+  --sk-control-height:38px;
+  --sk-control-pad:10px;
+  --sk-select-gutter:32px;
+  --sk-select-indicator:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23385968' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+[data-theme="dark"] :is(#app.studio,.studio-kit-surface),.studio-kit-surface[data-theme="dark"] {
+  --sk-select-indicator:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23becfd9' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:is(#app.studio,.studio-kit-surface) :is(input,select,textarea) {box-sizing:border-box;}
+html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *) {
+  appearance:none;min-width:0;max-width:100%;
+  padding-inline-end:var(--sk-select-gutter);
+  background-image:var(--sk-select-indicator);background-size:14px 14px;
+  background-position:right 10px center;background-repeat:no-repeat;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;
+}
+:is(#app.studio,.studio-kit-surface) select:not(.pv-stage *) option {color:var(--sk-ink);background:var(--sk-surface);}
+:is(#app.studio,.studio-kit-surface) select:not(.pv-stage *):disabled {cursor:not-allowed;}
+:is(#app.studio,.studio-kit-surface) :is(.sk-searchfield,.pw-search,.catalog-search), .studio-catalog .sk-searchfield {
+  display:flex;align-items:center;gap:7px;box-sizing:border-box;min-width:0;
+  min-height:var(--sk-control-height,38px);padding:0 var(--sk-control-pad,10px);
+  background:var(--sk-surface,var(--panel));color:var(--sk-muted,var(--muted));
+  border:1px solid var(--sk-control-line,var(--line));border-radius:var(--sk-radius,7px);
+}
+:is(#app.studio,.studio-kit-surface) :is(.sk-searchfield,.pw-search,.catalog-search):focus-within,.studio-catalog .sk-searchfield:focus-within {
+  outline:2px solid var(--sk-cyan,var(--accent));outline-offset:2px;border-color:var(--sk-cyan,var(--accent));
+}
+:is(#app.studio,.studio-kit-surface) :is(.sk-searchfield,.pw-search,.catalog-search)>svg,.studio-catalog .sk-searchfield>svg {
+  flex:none;width:15px;height:15px;
+}
+html :is(#app.studio,.studio-kit-surface) :is(.sk-searchfield,.pw-search,.catalog-search,.command-field) > input,
+html :is(#app.studio,.studio-kit-surface) :is(.sk-searchfield,.pw-search,.catalog-search,.command-field) > input:focus-visible,
+.studio-catalog .sk-searchfield > input,.studio-catalog .sk-searchfield > input:focus-visible {
+  flex:1;min-width:0;width:100%;max-width:100%;margin:0;padding:5px 0;
+  border:0;outline:0;border-radius:0;box-shadow:none;background:transparent;color:var(--ink,var(--sk-ink));
+}
+:is(#app.studio,.studio-kit-surface) .sk-searchfield > input::-webkit-search-cancel-button,
+.studio-catalog .sk-searchfield > input::-webkit-search-cancel-button {appearance:none;}
+:is(#app.studio,.studio-kit-surface) .sk-field-clear,.studio-catalog .sk-field-clear {
+  display:grid;place-items:center;flex:0 0 24px;width:24px;height:26px;padding:0;
+  border:0;border-radius:4px;background:transparent;color:var(--sk-muted,var(--muted));cursor:pointer;
+}
+:is(#app.studio,.studio-kit-surface) .sk-field-clear:hover,.studio-catalog .sk-field-clear:hover {background:var(--wash,var(--sk-subtle));color:var(--ink,var(--sk-ink));}
+.sk-field-clear svg {width:14px;height:14px;}
+@media(forced-colors:active){
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *) {appearance:auto;background-image:none;}
+}
+
+@supports (appearance:base-select) and selector(::picker(select)) {
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *),
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *)::picker(select) {appearance:base-select;}
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *)::picker-icon {display:none;}
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *)::picker(select) {
+    margin-block:4px;max-inline-size:calc(100vi - 16px);max-block-size:min(340px,54dvh);overflow-y:auto;padding:4px;scrollbar-width:thin;
+    background:var(--sk-elevated);color:var(--sk-ink);border:1px solid var(--sk-control-line);
+    border-radius:var(--sk-radius);box-shadow:0 8px 25px rgb(7 25 37 / 18%);
+  }
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *) option {
+    display:flex;align-items:center;gap:6px;min-block-size:32px;padding:6px 9px;white-space:normal;overflow-wrap:anywhere;
+    color:var(--sk-ink);background-color:transparent;border-radius:4px;font:500 13px/1.4 var(--sk-font);
+  }
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *) option:checked {color:var(--sk-cyan);background:var(--sk-cyan-soft);}
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *) option:is(:hover,:focus-visible) {outline:1px solid var(--sk-cyan);outline-offset:-1px;}
+  html :is(#app.studio,.studio-kit-surface) select:not([multiple],[size],.shell-top .envsel,.pv-stage *) option:disabled {color:var(--sk-muted);background:var(--sk-subtle);}
+}

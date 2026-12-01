@@ -1,0 +1,219 @@
+/* Authoring forms and utility screens use the same version-independent Studio controls. */
+#app.studio :is(.admin-lab,.application-settings,.studio-review,.scenario-guide,.rule-lab,.event-studio,.schedule-rule) {
+  min-width: 0;
+}
+#app.studio :is(.admin-lab,.application-settings,.scenario-guide,.rule-lab,.event-studio,.schedule-rule,.dialog) :is(h2,h3,h4,small,dt,dd,b,p,code,label) {
+  overflow-wrap: anywhere;
+}
+#app.studio :is(.application-settings,.event-studio,.schedule-rule,.rule-lab,.dialog) {
+  --form-gap: clamp(12px,1.6vw,20px);
+}
+#app.studio :is(.application-settings,.event-studio,.schedule-rule,.rule-lab,.dialog,.admin-lab,.scenario-guide) :is(.formgrid,.inputs) {
+  display:grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr));
+  align-items:start;
+  gap: var(--form-gap,16px);
+}
+#app.studio :is(.application-settings,.event-studio,.schedule-rule,.rule-lab,.dialog,.admin-lab,.scenario-guide) :is(.formgrid,.inputs) > * {
+  min-width:0;
+}
+#app.studio :is(.application-settings,.event-studio,.rule-lab,.schedule-rule,.admin-lab,.scenario-guide,.dialog) :is(.inline,.actions,.sectionhead) {
+  flex-wrap:wrap;
+}
+#app.studio :is(.application-settings,.event-studio,.rule-lab,.schedule-rule,.admin-lab,.scenario-guide) :is(.itemrow,.fieldrow) > :first-child {
+  min-width:0;
+}
+#app.studio :is(.application-settings,.event-studio,.rule-lab,.schedule-rule,.admin-lab,.scenario-guide) .itemrow :is(.plain,.bare) {
+  flex-shrink:0;
+}
+#app.studio :is(.rule-lab form,.event-studio form,.application-settings form,.schedule-rule form,.admin-lab details[open] form) {
+  margin:18px 0 0;
+  padding:clamp(14px,1.8vw,24px);
+  background:var(--sk-canvas);
+  border:1px solid var(--line);
+  border-radius:8px;
+}
+#app.studio :is(.event-studio,.rule-lab,.schedule-rule) form > :is(.formgrid,.inputs,.itemrow,details) + :is(.formgrid,.inputs,.inline,.actions,.itemrow,details,button,h3,label),
+#app.studio .application-settings form > .inline { margin-top:14px; }
+#app.studio :is(.event-studio,.rule-lab,.schedule-rule) label > :is(input:not([type=checkbox]),select,textarea) {
+  min-width:0;
+  max-width:100%;
+}
+#app.studio .event-studio form .itemrow { display:flex; gap:12px; flex-wrap:wrap; align-items:end; padding-block:12px; }
+#app.studio .event-studio form .itemrow > .inputs { flex:1 1 420px; }
+#app.studio .schedule-rule details,
+#app.studio .event-studio .itemrow details,
+#app.studio .admin-lab details,
+#app.studio .scenario-guide details,
+#app.studio .dialog details {
+  margin-top: 12px;
+}
+#app.studio :is(.schedule-rule,.event-studio,.admin-lab,.scenario-guide,.dialog) details > summary {
+  width: fit-content;
+  max-width:100%;
+  padding:6px 0;
+  cursor:pointer;
+  color:var(--sk-cyan);
+  font-weight:600;
+}
+#app.studio :is(.rule-lab,.schedule-rule) .kv,
+#app.studio .dialog dl.kv {
+  display:grid;
+  grid-template-columns:minmax(85px, .65fr) minmax(0,1.6fr);
+  gap:0;
+  margin:16px 0;
+}
+#app.studio :is(.rule-lab,.schedule-rule,.dialog) dl.kv > :is(dt,dd) {
+  margin:0;
+  padding:8px 10px;
+  border-bottom:1px solid var(--hair);
+}
+#app.studio :is(.rule-lab,.schedule-rule,.dialog) dl.kv dt { color:var(--sk-muted); }
+#app.studio .schedule-rule .tablewrap { margin-top:14px; }
+#app.studio .schedule-rule .tablewrap input,
+#app.studio .schedule-rule .tablewrap select { min-width:5.5rem; width:100%; }
+#app.studio .rule-lab .ref-check-editor {
+  padding-block:clamp(16px,2vw,24px);
+  margin-top:16px;
+  border-top:1px solid var(--line);
+}
+#app.studio .ref-check-editor .itemrow > :first-child code { color:var(--sk-iris); }
+#app.studio .rule-lab .rule-result {
+  border:1px solid var(--line);
+  border-inline-start:3px solid var(--sk-cyan);
+  border-radius:7px;
+  padding:14px 18px;
+  margin-top:16px;
+}
+#app.studio .rule-lab .rule-result.invalid { border-inline-start-color:var(--error-text); background:var(--error-bg); }
+#app.studio .rule-lab .rule-result h3 { margin:0; }
+#app.studio .rule-lab textarea[spellcheck=false],
+#app.studio .dialog pre,
+#app.studio[data-view="publish"] .panel pre { font-family:var(--mono,ui-monospace,monospace); tab-size:2; }
+
+#app.studio[data-view="objects"] .objecthero {
+  display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+  padding:clamp(18px,2.5vw,30px);
+  border:1px solid var(--line);
+  border-inline-start:3px solid var(--sk-iris);
+  background:var(--sk-surface);
+}
+#app.studio[data-view="objects"] .objecthero h2 { margin:0; }
+#app.studio[data-view="objects"] .objecthero small { color:var(--sk-muted); }
+#app.studio[data-view="objects"] .objecthero .heroicon {
+  display:grid; place-items:center; flex:none;
+  width:42px; height:42px;
+  color:var(--sk-iris); background:color-mix(in srgb,var(--sk-iris) 10%,var(--sk-surface));
+  border:1px solid color-mix(in srgb,var(--sk-iris) 38%,var(--line)); border-radius:8px;
+}
+#app.studio[data-view="objects"] .objecthero .plain { margin-inline-start:auto; }
+#app.studio[data-view="objects"] .panel .fieldrow { padding-block:12px; }
+#app.studio[data-view="objects"] .panel .fieldrow > div { min-width:0; }
+#app.studio[data-view="objects"] .panel .fieldrow > input[type=checkbox] { flex:none; }
+
+#app.studio[data-view="rights"] table:has(input.flag) :is(th,td):not(:first-child) {
+  text-align:center;
+}
+#app.studio[data-view="rights"] table:has(input.flag) td:focus-within,
+#app.studio[data-view="rights"] table:has(input.flag) tr:hover td {
+  background:color-mix(in srgb,var(--sk-cyan) 6%,var(--sk-surface));
+}
+#app.studio[data-view="rights"] .flag {
+  inline-size:20px; block-size:20px; max-width:none;
+  margin:3px auto; cursor:pointer; accent-color:var(--sk-cyan); vertical-align:middle;
+}
+#app.studio[data-view="rights"] .flag:disabled { cursor:default; }
+#app.studio[data-view="rights"] .panel.block { display:grid; gap:9px; }
+#app.studio[data-view="rights"] .panel.block > label { max-inline-size:70ch; }
+
+#app.studio .application-settings {
+  display:grid;
+  grid-template-columns:minmax(260px,.78fr) minmax(0,1.25fr);
+  align-items:start;
+  gap:16px;
+}
+#app.studio .application-settings > .panel.block { margin:0; }
+#app.studio .application-settings > [role=status] { grid-column:1/-1; }
+#app.studio .application-settings h3 { margin-block:22px 6px; }
+#app.studio .application-settings .itemrow {
+  display:flex; justify-content:space-between; gap:8px 12px; flex-wrap:wrap;
+}
+#app.studio .application-settings .itemrow > .inline { gap:4px; margin:0; }
+#app.studio :is(.scenario-guide,.admin-lab,.studio-review) > :is(.sub,.sr-tools) { margin:0 0 16px; }
+#app.studio :is(.admin-lab,.scenario-guide) > .toolrow { margin-bottom:18px; }
+#app.studio .admin-lab .split,
+#app.studio[data-view="publish"] .split { grid-template-columns: repeat(2,minmax(0,1fr)); align-items:start; gap:16px; }
+#app.studio .admin-lab .split .panel { min-width:0; }
+#app.studio .admin-lab :is(h2,h3) + .check { margin-top:4px; }
+#app.studio .admin-lab .check { display:flex; align-items:center; gap:9px; min-height:32px; }
+#app.studio .admin-lab .ctxcard { justify-content:space-between; margin-block:6px; }
+#app.studio .admin-lab .objbar > svg { color:var(--sk-cyan); }
+#app.studio[data-view="publish"] .split .panel:first-child { border-block-start:2px solid var(--sk-cyan); }
+#app.studio[data-view="publish"] .split .panel:nth-child(2) { border-block-start:2px solid var(--sk-iris); }
+#app.studio[data-view="publish"] .panel pre, #app.studio .dialog pre {
+  max-width:100%; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+#app.studio .studio-review .sr-tools { gap:12px; align-items:center; }
+#app.studio .studio-review .sr-switch { max-width:100%; }
+#app.studio .studio-review .sr-list { background:var(--sk-surface); border:1px solid var(--line); }
+#app.studio .studio-review .sr-list > details[open] { box-shadow:inset 3px 0 0 var(--sk-cyan); }
+#app.studio .studio-review .sr-list > details[open] summary { background:color-mix(in srgb,var(--sk-cyan) 6%,var(--sk-surface)); }
+#app.studio .studio-review .sr-list summary:focus-visible { outline:2px solid var(--sk-cyan); outline-offset:-3px; }
+#app.studio .studio-review .sr-id { color:var(--sk-iris); }
+#app.studio .studio-review .sr-links { display:flex; flex-wrap:wrap; gap:8px; }
+#app.studio .studio-review .sr-links a { text-decoration:none; }
+
+#app.studio .overlay { padding:clamp(10px,4vw,44px); overflow-y:auto; overscroll-behavior:contain; }
+#app.studio .overlay > .dialog {
+  width:min(100%,580px); max-width:100%;
+  max-height:calc(100dvh - clamp(20px,8vw,88px)); overflow:auto;
+  scrollbar-gutter:stable; overscroll-behavior:contain;
+  padding:clamp(18px,2.4vw,28px);
+  color:var(--sk-ink); background:var(--sk-surface);
+  border:1px solid var(--control-line); border-block-start:3px solid var(--sk-cyan); border-radius:10px;
+}
+#app.studio .dialog .dhead {
+  gap:12px; align-items:center; margin-bottom:18px; border-color:var(--line);
+}
+#app.studio .dialog .dhead .bare { flex:none; }
+#app.studio :is(.dialog,.rule-lab,.admin-lab,.scenario-guide,.event-studio,.schedule-rule,.application-settings) .err {
+  border-inline-start:3px solid var(--error-text);
+  padding:9px 12px;
+}
+#app.studio :is(.dialog,.rule-lab,.admin-lab,.scenario-guide,.event-studio,.schedule-rule,.application-settings) small.err {
+  display:block;
+}
+#app.studio .dialog input[type=file] {
+  white-space:normal; max-width:100%;
+}
+#app.studio .dialog .ctxcard { width:100%; min-width:0; }
+#app.studio .dialog .ctxcard > span { min-width:0; }
+
+@media (max-width:1180px) {
+  #app.studio .application-settings { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:920px) {
+  #app.studio .admin-lab .split, #app.studio[data-view="publish"] .split { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:640px) {
+  #app.studio .studio-review .sr-tools { display:grid; grid-template-columns:minmax(0,1fr); }
+  #app.studio .studio-review .sr-search, #app.studio .studio-review .sr-search input { width:100%; }
+  #app.studio .studio-review .sr-links > * { white-space:normal; text-align:start; }
+  #app.studio :is(.scenario-guide,.admin-lab,.rule-lab) .tabs {
+    max-width:100%; overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:thin;
+  }
+  #app.studio :is(.scenario-guide,.admin-lab,.rule-lab) .tabs > button { flex:none; }
+  #app.studio[data-view="objects"] .objecthero .plain { margin-inline-start:0; }
+  #app.studio[data-view="objects"] .itemrow,
+  #app.studio[data-view="publish"] .itemrow,
+  #app.studio .scenario-guide .itemrow { flex-wrap:wrap; gap:8px; }
+  #app.studio[data-view="objects"] .itemrow > div:first-child,
+  #app.studio .scenario-guide .itemrow > div:first-child { flex-basis:100%; }
+  #app.studio[data-view="publish"] .objbar { flex-wrap:wrap; }
+  #app.studio .overlay { padding:8px; }
+  #app.studio .overlay > .dialog { max-height:calc(100dvh - 16px); scrollbar-gutter:auto; }
+}
+#app.studio .scenario-counts { display:flex; flex-wrap:wrap; gap:10px 20px; margin:0 0 16px; }
+#app.studio .scenario-counts > div { display:flex; align-items:baseline; gap:6px; }
+#app.studio .scenario-counts dt { color:var(--sk-muted); font-size:13px; }
+#app.studio .scenario-counts dd { margin:0; color:var(--sk-ink); font:600 15px var(--mono,ui-monospace,monospace); }

@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Studio · проверка интерфейса</title>
+<style>
+  body{font:15px/1.45 system-ui,sans-serif;color:#172632;margin:18px}h1{font-size:21px}
+  #frame{display:block;height:850px;border:0}#preview{overflow:auto;max-width:100%;border:1px solid #c0d2d5}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.fail{color:#942500}.pass{color:#006559}
+</style></head><body>
+<h1>Проверка интерфейса Studio</h1><p id="summary" role="status">Загрузка приложения</p>
+<pre id="issues"></pre><details><summary>Результаты по представлениям</summary><pre id="results"></pre></details>
+<div id="preview"></div>
+<script>
+'use strict';
+const params=new URLSearchParams(location.search);
+const appUrl=new URL(location.pathname.includes('/tests/')?'../public/index.html':'./index.html',location.href);
+
+// Each iframe executes the exact distributed document and scripts at their original base URL.
+// The replacement Storage has frame lifetime. Studio mounts, navigates and changes themes normally
+// without reading or modifying the user's browser data, including during the startup migrations.
+function isolate() {
+  for(const key of ['localStorage','sessionStorage']){
+    const data=new Map();
+    const storage={get length(){return data.size;},key:i=>[...data.keys()][i]??null,
+      getItem:k=>data.has(String(k))?data.get(String(k)):null,
+      setItem:(k,v)=>data.set(String(k),String(v)),removeItem:k=>data.delete(String(k)),clear:()=>data.clear()};
+    Object.defineProperty(window,key,{value:storage});
+  }
+  const report=text=>parent.postMessage({studioAuditError:String(text)},location.origin);
+  window.addEventListener('error',e=>{
+    if(e.target===window){report(e.message);return;}
+    const url=e.target?.src||e.target?.href;
+    if(url)report('Ресурс: '+url);
+  },true);
+  window.addEventListener('unhandledrejection',e=>report(e.reason?.message||e.reason));
+  const log=console.error;
+  console.error=(...args)=>{report(args.map(v=>v?.message||String(v)).join(' '));log.apply(console,args);};
+}
+async function loadApp(){
+  try{
+    const response=await fetch(appUrl);
+    if(!response.ok)throw Error(response.status+' '+response.statusText);
+    const source=await response.text();
+    const boot='<base href="'+appUrl.href+'"><script>('+isolate.toString()+')();<\/script>';
+    document.open();
+    document.write(source.replace(/<head(?:\s[^>]*)?>/i,head=>head+boot));
+    document.close();
+  }catch(e){parent.postMessage({studioAuditError:'Загрузка: '+e.message},location.origin);}
+}
+const sections=[
+  ['overview','Обзор','.studio-overview,[data-overview],.overview,.so-overview,.overview-shell'],
+  ['data','Данные','.model-workbench'],['objects','Бизнес-объекты','.objecthero'],
+  ['tasks','Задачи','.task-lab'],['process','Процессы','.workflow-studio'],['ui','Конструктор UI','.page-workshop'],
+  ['reports','Отчёты','.insights'],['rights','Права','.objbar'],['settings','Приложение','.application-settings'],
+  ['publish','Публикация','.release,.panel'],['admin','Администрирование','.admin-lab,main .tabs'],
+  ['review','Карта требований','.studio-review'],['scenarios','Сценарии платформы','.scenarios,.scenario-guide,main .panel'],
+  ['kit','UI kit','.kit-lab,.studio-kit-lab,.studio-kit-surface,[data-kit],.sk-lab'],
+  ['assistant','ИИ-помощник','section.ach']
+];
+const widgets={
+  tasks:['Прогон','Запуски','Граф'],
+  kit:['Палитра','Типографика','Движение','Компоненты'],
+  data:['ER-диаграмма','Связи','Миграции','Таблицы'],
+  objects:['Правила','Поведения','Авто-API','Атрибуты'],
+  ui:['Предпросмотр','Настройки','Редактор'],
+  admin:['Группы','Оргструктура','Поставка и флаги','Пользователи'],
+  review:['E8 · UI и Runtime','E12 · Studio','Роли и архитектура','По эпикам'],
+  scenarios:['Плановое ТО','Согласование','Установка','Интеграция','Модули','События и файлы','Обзор']
+};
+const out=[],issues=[],messages=[];
+let frame;
+const text=n=>(n?.innerText||n?.textContent||'').trim().replace(/\s+/g,' ');
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const paint=()=>new Promise(resolve=>{
+  const timer=setTimeout(resolve,65);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));
+});
+function rendered(el){
+  if(!el||el.closest('[inert]')||!el.getClientRects().length)return false;
+  const css=el.ownerDocument.defaultView.getComputedStyle(el);
+  if(css.display==='none'||css.visibility!=='visible')return false;
+  return !el.checkVisibility||el.checkVisibility({checkVisibilityCSS:true});
+}
+function caption(el){
+  return el.getAttribute('aria-label')||el.getAttribute('title')||el.labels?.[0]?.textContent?.trim()||text(el)||el.name||'';
+}
+function describe(el){
+  const name=el.localName;
+  return (el.id?name+'#'+el.id:name+(typeof el.className==='string'&&el.className?'.'+el.className.trim().split(/\s+/).slice(0,2).join('.'):''))
+    +' '+caption(el).slice(0,42);
+}
+function allowRegionScroll(el){
+  for(let p=el.parentElement;p&&p!==el.ownerDocument.documentElement;p=p.parentElement){
+    const css=p.ownerDocument.defaultView.getComputedStyle(p),rect=p.getBoundingClientRect();
+    if((css.overflowX==='auto'||css.overflowX==='scroll')&&p.scrollWidth>p.clientWidth+1&&rect.width)return true;
+    if(p.matches('.map-sheet,.map-space,.map-viewport,.tl-canvas,.tc-world,.pw-design,.sr-only,[role="listbox"]'))return true;
+  }
+  return false;
+}
+function withinViewport(el,doc){
+  if(!rendered(el))return false;
+  const rect=el.getBoundingClientRect();
+  return rect.right>1&&rect.left<doc.documentElement.clientWidth-1;
+}
+function discoverButton(scope,title){
+  const normalized=title.toLocaleLowerCase('ru');
+  return [...scope.querySelectorAll('button, [role="tab"], a')].find(el=>rendered(el)&&
+    [text(el),el.getAttribute('aria-label')||''].some(name=>name.toLocaleLowerCase('ru')===normalized));
+}
+function check(value,message){
+  if(!value)throw Error(message);
+  return value;
+}
+async function pressButton(scope,label){
+  const button=check(discoverButton(scope,label),'Не найдена кнопка «'+label+'»');
+  check(!button.disabled,'Кнопка «'+label+'» недоступна');
+  button.click();
+  await paint();
+}
+async function typeInput(input,value){
+  check(rendered(input),'Поле ввода недоступно');
+  input.value=value;
+  input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true}));
+  await paint();
+}
+async function catalogScenario(doc,id){
+  const area=check(doc.querySelector('.studio-catalog'),'Не найден каталог');
+  const search=check(area.querySelector('input[type=search]'),'Нет строки поиска');
+  if(!rendered(search)){area.querySelector('button.sc-toggle').click();await paint();}
+  const pick=check(area.querySelector('.sc-row:not([aria-current=true])'),'Нет второго элемента в демо-каталоге');
+  const code=check(text(pick.querySelector('code')),'У строки каталога нет кода');
+  const name=check(text(pick.querySelector('b')),'У строки каталога нет названия');
+  await typeInput(search,'fixture-no-such-entity-48271');
+  check(rendered(area.querySelector('.sc-empty'))&&!area.querySelector('.sc-row'),'Фильтр не показал пустой результат');
+  await pressButton(area,'Очистить поиск');
+  check(!search.value&&area.querySelectorAll('.sc-row').length>1,'Очистка не восстановила каталог');
+  await typeInput(search,code);
+  const target=[...area.querySelectorAll('.sc-row')].find(row=>text(row.querySelector('code'))===code&&text(row.querySelector('b'))===name);
+  check(rendered(target),'Не найден элемент по коду '+code);
+  target.click();await paint();
+  const detail=doc.querySelector(id==='objects'?'.objecthero h2':'.ins-result h2');
+  check(text(detail)===name,'Выбор строки не обновил заголовок '+name);
+}
+async function erSelection(doc){
+  const board=check(doc.querySelector('.graph-panel'),'Нет ER-диаграммы');
+  const control=check(board.querySelector('.graph-tools input[type=checkbox]'),'Нет фильтра соседей');
+  if(control.checked){control.click();await paint();}
+  const active=board.querySelectorAll('.wires .livewire').length,all=board.querySelectorAll('.wires path').length;
+  check(active>0&&active<all,'Для проверки нужна таблица с прямыми и посторонними связями');
+  const background=board.querySelector('.wires .er-wire-other');
+  check(background&&doc.defaultView.getComputedStyle(background).strokeDasharray!=='none','Посторонняя связь не пунктирная');
+  control.click();await paint();
+  check(board.querySelectorAll('.wires path').length===active&&!board.querySelector('.er-wire-other'),'В соседях видны посторонние связи');
+  check(board.querySelectorAll('.edge-list button').length===active,'Инспектор и полотно показывают разное число прямых связей');
+  control.click();await paint();
+}
+async function taskCanvas(doc){
+  const canvas=check(doc.querySelector('.tc-editor'),'Нет редактора графа задачи');
+  const before=canvas.querySelectorAll('.tc-world .tc-node').length;
+  const edges=canvas.querySelectorAll('.tc-wires > g').length;
+  await pressButton(canvas,'Добавить шаг');
+  const picker=check(canvas.querySelector('.tc-picker'),'Нет палитры шагов');
+  await typeInput(picker.querySelector('input'),'Уведомление');
+  const step=check([...picker.querySelectorAll('.tc-types button')].find(rendered),'Поиск типа шага не дал результата');
+  step.click();await paint();
+  check(canvas.querySelectorAll('.tc-world .tc-node').length===before+1,'Шаг не добавлен на полотно');
+  check(canvas.querySelectorAll('.tc-wires > g').length===edges+1,'Новый шаг не соединён с выбранным узлом');
+  await pressButton(canvas.querySelector('.tc-camera'),'Вписать');
+  const viewport=canvas.querySelector('output[aria-label="Масштаб графа"]');
+  check(parseInt(text(viewport),10)>0,'После вписывания не указан масштаб');
+  const bounds=canvas.querySelector('.tc-viewport').getBoundingClientRect();
+  for(const item of canvas.querySelectorAll('.tc-world .tc-node')){
+    const box=item.getBoundingClientRect();
+    check(box.left>=bounds.left-1&&box.right<=bounds.right+1&&box.top>=bounds.top-1&&box.bottom<=bounds.bottom+1,
+      'После вписывания шаг выходит за границы полотна');
+  }
+}
+async function processSelection(doc){
+  const area=check(doc.querySelector('.workflow-studio'),'Нет редактора процессов');
+  const toggle=check(area.querySelector('.wf-project'),'Нет кнопки выбора процесса');
+  toggle.click();await paint();
+  const alternative=[...area.querySelectorAll('.wf-catalog .wf-item')].find(b=>b.getAttribute('aria-pressed')!=='true'&&!text(b).includes('Процесс не создан'));
+  const title=check(text(alternative?.querySelector('b')),'Не найден второй процесс аэропорта');
+  alternative.click();await paint();
+  check(text(toggle).includes(title),'Выбор не открыл другой процесс');
+  const showMap=async()=>{
+    const button=area.querySelector('.wf-mobile button');
+    if(rendered(button)&&button.getAttribute('aria-pressed')!=='true'){button.click();await paint();}
+  };
+  await showMap();
+  const node=check([...area.querySelectorAll('.wf-node')].find(n=>rendered(n)&&n.getAttribute('aria-pressed')!=='true'),'Нет доступного этапа');
+  const stage=text(node.querySelector('.wf-node-name b'));
+  node.click();await paint();
+  const inspector=check(area.querySelector('.wf-inspector'),'Нет инспектора процесса');
+  const inputFor=name=>[...inspector.querySelectorAll('label')].find(l=>text(l)===name)?.querySelector('input');
+  check(rendered(inputFor('Название этапа'))&&inputFor('Название этапа').value===stage,'Инспектор показывает чужой этап');
+  await showMap();
+  const edge=check([...area.querySelectorAll('.wf-edge')].find(rendered),'Нет действия перехода');
+  edge.click();await paint();
+  check(rendered(inputFor('Подпись действия'))&&inputFor('Подпись действия').value,'При выборе связи не открыт инспектор перехода');
+}
+async function until(read,message){
+  for(let count=0;count<100;count++){
+    const result=read();
+    if(result)return result;
+    await delay(50);
+  }
+  throw Error(message);
+}
+async function assistantApplication(doc){
+  const win=doc.defaultView, chat=check(doc.querySelector('section.ach'),'Нет страницы помощника');
+  // Exercise authoring offline with the isolated fixture.
+  await pressButton(doc,'Подключение');
+  await pressButton(doc,'Встроенный демо');
+  if(doc.querySelector('#sac-panel'))await pressButton(doc,'Закрыть подключения');
+  const state=()=>JSON.parse(win.localStorage.getItem('eam-studio-model-v2')||'{"projects":{}}');
+  const before=state(),keys=Object.keys(before.projects);
+  const demo=check([...chat.querySelectorAll('.ach-starters button')].find(b=>text(b).includes('Добавить ТОиР в проект')),'Нет демонстрационного запроса ТОиР');
+  demo.click();await paint();
+  check(chat.querySelector('#ach-prompt').value.includes('ТОиР'),'Демопромпт не заполнил редактор');
+  const attachment=check(chat.querySelector('input[type=file]'),'Недоступна загрузка ТЗ');
+  const transfer=new win.DataTransfer();
+  const entity='Датчик стенда',attribute='Дата поверки';
+  transfer.items.add(new win.File(['Объект '+entity+' с полями Серийный номер, '+attribute+'.'],'fixture-spec.txt',{type:'text/plain'}));
+  attachment.files=transfer.files;
+  attachment.dispatchEvent(new win.Event('change',{bubbles:true}));
+  await until(()=>text(chat.querySelector('.ach-file-tray')).includes('fixture-spec.txt'),'Не прочитано тестовое ТЗ');
+  await pressButton(chat,'Отправить сообщение');
+  const plan=await until(()=>chat.querySelector('article.ach-assistant .ach-plan'),'Помощник не подготовил план изменения');
+  check(!keys.length||Object.keys(state().projects).length===keys.length,'Отправка промпта создала проект до подтверждения');
+  await pressButton(plan,'Применить в dev');
+  const applied=await until(()=>chat.querySelector('.ach-result'),'Применение не подтверждено');
+  const after=state(),id=before.context||'airport';
+  check(after.context===id&&Object.keys(after.projects).every(key=>keys.length?keys.includes(key):['airport','main'].includes(key)),'Помощник вышел за пределы открытого проекта');
+  const model=after.projects[id].draft,extra=model.classes.find(c=>c.name===entity);
+  check(extra&&model.tables.find(t=>t.id===extra.table)?.fields.some(f=>f.name===attribute||f.label===attribute),'Класс или поле из загруженного ТЗ отсутствует в черновике');
+  check(model.pages?.length&&model.relations?.length&&model.workflows?.length&&model.reports?.length,'В ТОиР отсутствуют представления, связи, процесс или отчёт');
+  for(const key of keys.filter(key=>key!==id))check(JSON.stringify(before.projects[key])===JSON.stringify(after.projects[key]),'Изменён соседний проект');
+  await pressButton(applied,'Открыть в Studio');
+  check(state().context===id&&doc.querySelector('#app').dataset.view!=='assistant','Не открыт обзор текущего проекта Studio');
+}
+async function openSection(doc,id,label){
+  let button=doc.querySelector('aside [data-section="'+id+'"]');
+  if(!button)button=[...doc.querySelectorAll('aside button,aside a')].find(el=>text(el).toLowerCase()===label.toLowerCase());
+  if(!button)throw Error('Нет команды раздела '+id);
+  const menu=doc.querySelector('main .mobile,button[aria-controls="studio-navigation"],button[aria-label="Меню"]');
+  if(!withinViewport(button,doc)&&withinViewport(menu,doc)){
+    menu.click();
+    await paint();
+    // The drawer may still be at its initial translated position on the second frame.
+    for(let i=0;i<8&&!withinViewport(button,doc);i++)await delay(25);
+  }
+  if(!withinViewport(button,doc))throw Error('Команда раздела недоступна по горизонтали: '+label);
+  button.click();
+  await paint();
+  const actual=doc.querySelector('#app')?.dataset.view;
+  if(actual&&actual!==id)throw Error('Открыт раздел '+actual+' вместо '+id);
+  return button;
+}
+async function inspect(doc,path,marker,title,run){
+  // Route changes can overlap with the drawer's closing transition and native scrollbar allocation.
+  // Poll layout only when it overflows, keeping persistent overflow and off-screen controls as failures.
+  for(let i=0;i<6&&doc.documentElement.scrollWidth>doc.documentElement.clientWidth+2;i++)await delay(55);
+  const result={run,path,errors:[],warnings:[]},current=doc.querySelector('main'),body=current?.querySelector('.body')||current;
+  const width=doc.documentElement.clientWidth;
+  if(!body||!rendered(body)||text(body).length<24)result.errors.push('Пустое представление');
+  if(marker&&!Array.from(doc.querySelectorAll(marker)).some(rendered)){
+    // New overview and kit may choose their own class names. They still need substantial unique content.
+    const signature=path==='overview'?/(классы|релизы|процессы|связи|модель данных)/i:path==='kit'?/(палитра|типографика|компоненты|токены|контролы|кнопки)/i:null;
+    if(!signature||!signature.test(text(body)))result.errors.push('Не найдено содержимое '+title);
+  }
+  const scrollWidth=Math.max(doc.documentElement.scrollWidth,doc.body.scrollWidth);
+  if(scrollWidth>width+2)result.errors.push('Переполнение документа '+scrollWidth+' > '+width+' px');
+  const controls=body?[...body.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,summary,[role=tab],[tabindex]')]
+    .filter(el=>rendered(el)&&!el.disabled&&el.tabIndex>=0):[];
+  const outControls=controls.filter(el=>{
+    const r=el.getBoundingClientRect();return r.width>2&&(r.right>width+4||r.left< -4)&&!allowRegionScroll(el);
+  });
+  if(outControls.length)result.errors.push('За пределами экрана: '+outControls.slice(0,3).map(describe).join(' | '));
+  const unnamed=controls.filter(el=>el.matches('button,a,input:not([type=checkbox]),select,textarea')&&
+    !caption(el)&&!el.getAttribute('aria-labelledby')&&!el.querySelector('img[alt]'));
+  if(unnamed.length)result.warnings.push('Проверить подписи: '+unnamed.slice(0,3).map(describe).join(' | '));
+  const first=controls.find(el=>withinViewport(el,doc));
+  if(first){
+    first.focus({preventScroll:true});
+    if(doc.activeElement!==first)result.errors.push('Не удаётся установить фокус: '+describe(first));
+  }else result.errors.push('Нет доступного элемента управления');
+  if(messages.length)result.errors.push(...messages.splice(0));
+  result.controls=controls.length;
+  out.push(result);
+  if(result.errors.length||result.warnings.length)issues.push(result);
+}
+async function testDialog(doc,run){
+  const result={run,path:'keyboard/commands',errors:[],warnings:[]};
+  const trigger=doc.querySelector('.shell-search,.command-trigger,[aria-keyshortcuts*="K"],button[title*="Поиск"]')
+    ||[...doc.querySelectorAll('header button')].find(el=>/поиск/i.test(el.getAttribute('aria-label')||text(el)))
+    ||doc.querySelector('main button');
+  const keys=(target,key,extra={})=>target.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}));
+  try{
+    if(!trigger)throw Error('Нет исходной кнопки для проверки фокуса');
+    trigger.focus({preventScroll:true});
+    keys(trigger,'k',{ctrlKey:true,code:'KeyK'});
+    await paint();
+    const dialog=doc.querySelector('[role="dialog"]');
+    if(!dialog)throw Error('Ctrl+K не открыл поиск');
+    const area=dialog.getBoundingClientRect();
+    if(area.left< -2||area.right>doc.documentElement.clientWidth+2)result.errors.push('Диалог выходит за ширину окна');
+    if(!dialog.contains(doc.activeElement))result.errors.push('Фокус после открытия остался снаружи диалога');
+    const stops=[...dialog.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter(e=>rendered(e)&&!e.disabled&&e.tabIndex>=0);
+    if(stops.length){
+      stops.at(-1).focus();keys(stops.at(-1),'Tab');
+      if(doc.activeElement!==stops[0])result.errors.push('Tab не замкнул цикл фокуса');
+      stops[0].focus();keys(stops[0],'Tab',{shiftKey:true});
+      if(doc.activeElement!==stops.at(-1))result.errors.push('Shift+Tab не замкнул цикл фокуса');
+    }else result.errors.push('В поиске нет доступных элементов');
+    keys(doc.activeElement,'Escape');await paint();
+    if(doc.querySelector('[role="dialog"]'))result.errors.push('Escape не закрыл поиск');
+    if(doc.activeElement!==trigger)result.errors.push('Фокус не вернулся к исходной кнопке');
+  }catch(e){result.errors.push(e.message);}
+  if(messages.length)result.errors.push(...messages.splice(0));
+  out.push(result);
+  if(result.errors.length||result.warnings.length)issues.push(result);
+}
+async function test(width,theme){
+  const run=width+' '+theme,preview=document.querySelector('#preview');
+  frame?.remove();
+  frame=document.createElement('iframe');frame.id='frame';frame.title='Проверяемый интерфейс';
+  frame.style.width=width+'px';
+  const target=new URL(location.pathname,location.href);target.searchParams.set('frame','1');target.searchParams.set('app','airport');
+  frame.src=target;preview.append(frame);
+  let doc;
+  for(let i=0;i<220;i++){
+    doc=frame.contentDocument;
+    if(doc?.querySelector('#app:not([v-cloak]) main'))break;
+    if(messages.length)throw Error(messages.join('\n'));
+    await delay(50);
+  }
+  if(!doc?.querySelector('#app:not([v-cloak]) main'))throw Error('Studio не загрузилась за 11 секунд');
+  await doc.fonts?.ready;
+  if(doc.documentElement.dataset.theme!==theme){
+    const toggle=doc.querySelector('button.theme-toggle');
+    if(!toggle)throw Error('Не найден переключатель темы');
+    toggle.click();await paint();
+  }
+  if(doc.documentElement.dataset.theme!==theme)throw Error('Тема не применилась');
+  for(const [id,label,selector] of sections.filter(([key])=>!params.has('section')||key===params.get('section'))){
+    document.querySelector('#summary').textContent=run+' · '+label;
+    try{
+      await openSection(doc,id,label);
+      await inspect(doc,id,selector,label,run);
+      // The airport uses event automations. Author a task through Studio to inspect its graph and runner.
+      if(id==='tasks'&&!discoverButton(doc.querySelector('main'),'Прогон')){
+        const create=discoverButton(doc.querySelector('main'),'Новая задача');
+        if(!create)throw Error('Недоступно создание задачи');
+        create.click();await paint();
+        await inspect(doc,'tasks/create','.tc-editor','Граф новой задачи',run);
+      }
+      if(id==='tasks'){await taskCanvas(doc);await inspect(doc,'tasks/canvas','.tc-editor','Шаг и ребро на холсте',run);}
+      if(id==='process'){await processSelection(doc);await inspect(doc,'process/selection','.wf-inspector','Инспектор перехода',run);}
+      if(id==='objects'||id==='reports'){await catalogScenario(doc,id);await inspect(doc,id+'/catalog','.studio-catalog','Каталог с поиском',run);}
+      if(id==='ui'&&width<=850){
+        for(const pane of ['Компоненты','Свойства','Холст']){
+          const switcher=discoverButton(doc.querySelector('main .pw-pane-switch')||doc.querySelector('main'),pane);
+          if(!switcher)throw Error('Недоступна панель «'+pane+'»');
+          switcher.click();await paint();
+          await inspect(doc,'ui/mobile/'+pane,null,pane,run);
+        }
+      }
+      for(const name of widgets[id]||[]){
+        const button=discoverButton(doc.querySelector('main'),name);
+        if(!button)throw Error('Нет вкладки «'+name+'»');
+        button.click();await paint();await inspect(doc,id+'/'+name,null,name,run);
+        if(id==='data'&&name==='ER-диаграмма'){await erSelection(doc);await inspect(doc,'data/neighbors','.graph-panel','Прямые связи',run);}
+      }
+      if(id==='assistant'){await assistantApplication(doc);await inspect(doc,'assistant/apply',null,'ТОиР в открытом проекте',run);}
+    }catch(e){const issue={run,path:id,errors:[String(e.message)],warnings:[]};out.push(issue);issues.push(issue);}
+  }
+  await testDialog(doc,run);
+  document.querySelector('#issues').textContent=issues.map(r=>r.run+' '+r.path+' · '+r.errors.concat(r.warnings).join(' / ')).join('\n');
+}
+function show(){
+  const count=out.filter(v=>v.errors.length).length,warnings=out.filter(v=>v.warnings.length).length;
+  const status=document.querySelector('#summary');status.className=count?'fail':'pass';
+  status.textContent=(count?'FAIL':'PASS')+' · '+out.length+' представлений · '+count+' с ошибками · '+warnings+' с замечаниями';
+  const print=r=>r.run+' '+r.path+' · '+r.errors.concat(r.warnings).join(' / ');
+  document.querySelector('#issues').textContent=issues.map(print).join('\n');
+  document.querySelector('#results').textContent=JSON.stringify(out,null,2);
+  document.body.dataset.complete='true';document.title='Studio audit '+(count?'FAIL':'PASS');
+}
+async function run(){
+  window.addEventListener('message',e=>{
+    if(e.source===frame?.contentWindow&&e.origin===location.origin&&e.data?.studioAuditError)messages.push(e.data.studioAuditError);
+  });
+  const widths=params.has('all')?[1366,768,390]:[Math.max(320,Math.min(2560,Number(params.get('width'))||1366))];
+  const themes=params.has('all')?['light','dark']:[params.get('theme')==='dark'?'dark':'light'];
+  for(const width of widths)for(const theme of themes){
+    try{await test(width,theme);}
+    catch(e){const item={run:width+' '+theme,path:'bootstrap',errors:[e.message],warnings:[]};out.push(item);issues.push(item);}
+    messages.length=0;
+  }
+  show();
+}
+if(params.has('frame'))loadApp();else run();
+</script></body></html>

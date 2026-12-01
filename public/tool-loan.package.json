@@ -1,0 +1,378 @@
+{
+  "formatVersion": 1,
+  "app": "Выдача инструмента",
+  "env": "prod",
+  "definitions": {
+    "roles": [
+      "Получатель",
+      "Кладовщик"
+    ],
+    "tables": [
+      {
+        "id": "tool_loan",
+        "name": "Запросы инструмента",
+        "fields": [
+          {
+            "id": "title",
+            "label": "Инструмент",
+            "type": "string",
+            "opts": [],
+            "uid": "title"
+          }
+        ],
+        "indexes": []
+      },
+      {
+        "id": "tool_handover",
+        "name": "Факты выдачи",
+        "fields": [
+          {
+            "id": "title",
+            "label": "Выданный инструмент",
+            "type": "string",
+            "opts": [],
+            "uid": "title"
+          },
+          {
+            "id": "loan_id",
+            "label": "Запросы инструмента",
+            "type": "ref",
+            "opts": [],
+            "uid": "loan_id"
+          }
+        ],
+        "indexes": []
+      }
+    ],
+    "relations": [
+      {
+        "from": "tool_handover",
+        "to": "tool_loan",
+        "kind": "N:1",
+        "field": "loan_id",
+        "onDelete": "restrict"
+      }
+    ],
+    "classes": [
+      {
+        "id": "ToolLoan",
+        "name": "Запрос на выдачу",
+        "table": "tool_loan",
+        "attrs": [
+          {
+            "field": "title",
+            "label": "Инструмент",
+            "required": true,
+            "visible": true,
+            "min": "",
+            "pattern": ""
+          }
+        ],
+        "versioned": true,
+        "auditable": true,
+        "perms": {
+          "Получатель": {
+            "read": true,
+            "create": true,
+            "update": true
+          },
+          "Кладовщик": {
+            "read": true,
+            "create": true,
+            "update": true
+          }
+        },
+        "invariants": [],
+        "fieldRules": [],
+        "fieldAccess": {}
+      },
+      {
+        "id": "ToolHandover",
+        "name": "Факт выдачи",
+        "table": "tool_handover",
+        "attrs": [
+          {
+            "field": "title",
+            "label": "Выданный инструмент",
+            "required": true,
+            "visible": true,
+            "min": "",
+            "pattern": ""
+          },
+          {
+            "field": "loan_id",
+            "label": "Запросы инструмента",
+            "required": false,
+            "visible": true,
+            "min": "",
+            "pattern": ""
+          }
+        ],
+        "versioned": true,
+        "auditable": true,
+        "perms": {
+          "Получатель": {
+            "read": false,
+            "create": false,
+            "update": false
+          },
+          "Кладовщик": {
+            "read": true,
+            "create": true,
+            "update": true
+          }
+        },
+        "invariants": [],
+        "fieldRules": [],
+        "fieldAccess": {}
+      }
+    ],
+    "workflows": [
+      {
+        "id": "workflow_98f42010-118",
+        "classId": "ToolLoan",
+        "name": "Выдача и возврат",
+        "initial": "state_2aee513d-968",
+        "states": [
+          {
+            "id": "state_2aee513d-968",
+            "name": "Зарегистрировано"
+          },
+          {
+            "id": "state_3ea33903-f6b",
+            "name": "Выдано"
+          },
+          {
+            "id": "state_be8c056c-aad",
+            "name": "Возвращено"
+          },
+          {
+            "id": "state_e8f1fce9-5d0",
+            "name": "Отказано"
+          }
+        ],
+        "transitions": [
+          {
+            "id": "transition_701576f4-9e8",
+            "name": "Выдать",
+            "from": "state_2aee513d-968",
+            "to": "state_3ea33903-f6b",
+            "actions": [
+              {
+                "kind": "create",
+                "target": "ToolHandover",
+                "mappings": [
+                  {
+                    "to": "title",
+                    "source": "field",
+                    "field": "title"
+                  },
+                  {
+                    "to": "loan_id",
+                    "source": "id"
+                  }
+                ],
+                "reuseField": "loan_id"
+              }
+            ],
+            "role": "Кладовщик",
+            "when": {
+              "field": "title",
+              "op": "filled",
+              "value": ""
+            }
+          },
+          {
+            "id": "transition_8dbbc756-b1a",
+            "name": "Принять возврат",
+            "from": "state_3ea33903-f6b",
+            "to": "state_be8c056c-aad",
+            "actions": [],
+            "role": "Кладовщик"
+          },
+          {
+            "id": "transition_3aa5a96e-83e",
+            "name": "Отказать",
+            "from": "state_2aee513d-968",
+            "to": "state_e8f1fce9-5d0",
+            "actions": [],
+            "role": "Кладовщик"
+          }
+        ]
+      }
+    ],
+    "eventRules": [],
+    "task": {
+      "flows": []
+    },
+    "reports": [],
+    "pages": [
+      {
+        "id": "toolloan-list",
+        "title": "Реестр · Запрос на выдачу",
+        "kind": "list",
+        "route": "/toolloan-list",
+        "cls": "ToolLoan",
+        "roles": [],
+        "source": {
+          "kind": "bo",
+          "sort": "",
+          "filter": "",
+          "report": 0
+        },
+        "density": "normal",
+        "radius": "4",
+        "accent": "teal",
+        "root": {
+          "id": "toolloan-list-root",
+          "type": "Section",
+          "title": "Реестр · Запрос на выдачу",
+          "children": [
+            {
+              "id": "toolloan-list-count",
+              "type": "KPI",
+              "title": "Записей в реестре"
+            },
+            {
+              "id": "toolloan-list-rows",
+              "type": "Table",
+              "title": "Реестр · Запрос на выдачу"
+            },
+            {
+              "id": "toolloan-list-open",
+              "type": "Button",
+              "title": "Открыть карточку",
+              "action": "detail",
+              "variant": "accent"
+            }
+          ]
+        }
+      },
+      {
+        "id": "toolloan-card",
+        "title": "Карточка · Запрос на выдачу",
+        "kind": "card",
+        "route": "/toolloan-card",
+        "cls": "ToolLoan",
+        "roles": [],
+        "source": {
+          "kind": "bo",
+          "sort": "",
+          "filter": "",
+          "report": 0
+        },
+        "density": "normal",
+        "radius": "4",
+        "accent": "teal",
+        "root": {
+          "id": "toolloan-card-root",
+          "type": "Section",
+          "title": "Карточка · Запрос на выдачу",
+          "children": [
+            {
+              "id": "toolloan-card-form",
+              "type": "AutoForm",
+              "title": "Атрибуты объекта"
+            },
+            {
+              "id": "toolloan-card-save",
+              "type": "Button",
+              "title": "Сохранить изменения",
+              "action": "save",
+              "variant": "accent"
+            }
+          ]
+        }
+      },
+      {
+        "id": "toolhandover-list",
+        "title": "Реестр · Факт выдачи",
+        "kind": "list",
+        "route": "/toolhandover-list",
+        "cls": "ToolHandover",
+        "roles": [],
+        "source": {
+          "kind": "bo",
+          "sort": "",
+          "filter": "",
+          "report": 0
+        },
+        "density": "normal",
+        "radius": "4",
+        "accent": "teal",
+        "root": {
+          "id": "toolhandover-list-root",
+          "type": "Section",
+          "title": "Реестр · Факт выдачи",
+          "children": [
+            {
+              "id": "toolhandover-list-count",
+              "type": "KPI",
+              "title": "Записей в реестре"
+            },
+            {
+              "id": "toolhandover-list-rows",
+              "type": "Table",
+              "title": "Реестр · Факт выдачи"
+            },
+            {
+              "id": "toolhandover-list-open",
+              "type": "Button",
+              "title": "Открыть карточку",
+              "action": "detail",
+              "variant": "accent"
+            }
+          ]
+        }
+      },
+      {
+        "id": "toolhandover-card",
+        "title": "Карточка · Факт выдачи",
+        "kind": "card",
+        "route": "/toolhandover-card",
+        "cls": "ToolHandover",
+        "roles": [
+          "Кладовщик"
+        ],
+        "source": {
+          "kind": "bo",
+          "sort": "",
+          "filter": "",
+          "report": 0
+        },
+        "density": "normal",
+        "radius": "4",
+        "accent": "teal",
+        "root": {
+          "id": "toolhandover-card-root",
+          "type": "Section",
+          "title": "Карточка · Факт выдачи",
+          "children": [
+            {
+              "id": "toolhandover-card-form",
+              "type": "AutoForm",
+              "title": "Атрибуты объекта"
+            },
+            {
+              "id": "toolhandover-card-save",
+              "type": "Button",
+              "title": "Сохранить изменения",
+              "action": "save",
+              "variant": "accent"
+            }
+          ]
+        }
+      }
+    ],
+    "navigation": {
+      "mode": "pages",
+      "home": "toolloan-list",
+      "order": [
+        "toolloan-list",
+        "toolloan-card",
+        "toolhandover-card",
+        "toolhandover-list"
+      ]
+    }
+  }
+}
