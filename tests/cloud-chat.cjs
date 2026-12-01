@@ -2,7 +2,10 @@ const assert = require('node:assert/strict');
 const { boot } = require('./studio-empty-app.cjs');
 
 const encoder = new TextEncoder();
-const spec = {mode:'extend', preset:'maintenance'};
+const spec = {mode:'extend',entities:[{name:'Пробы',fields:[{name:'Номер',type:'string'}]}],
+ roles:['Лаборант'],permissions:[{entity:'Пробы',role:'Лаборант',read:true,update:true}],
+ workflows:[{id:'sampling',entity:'Пробы',name:'Приём пробы',initial:'new',states:[{id:'new',name:'Новая'},{id:'ready',name:'Принята'}],
+ transitions:[{id:'accept',name:'Принять',from:'new',to:'ready',role:'Лаборант'}]}]};
 
 async function test() {
   const sent = [];
@@ -35,25 +38,25 @@ async function test() {
   scenario=(input,frame)=>{
     frame('delta',{text:'Учитываю ТЗ'});
     frame('phase',{text:'Готовлю изменения…'});
-    frame('done',{text:'Оборудование, заявки и наряды',specification:spec});
+    frame('done',{text:'Добавление журнала проб',specification:spec});
   };
-  const proposal=await app.planAssistant({projectId:id,prompt:'Создай ТОиР',requirements:'Согласование ремонта',
+  const proposal=await app.planAssistant({projectId:id,prompt:'Создай журнал проб',requirements:'Лаборант принимает пробу',
     history:[{role:'user',text:'Терминал 1'}],onProgress:e=>progress.push(e.text)});
   assert.deepEqual(progress,['Учитываю ТЗ','Готовлю изменения…']);
   assert.equal(JSON.stringify(app.p.draft),baseline);
   assert.equal(proposal.contextId,id);
-  assert.equal(sent[0].requirements,'Согласование ремонта');
+  assert.equal(sent[0].requirements,'Лаборант принимает пробу');
   assert.equal(sent[0].history[0].text,'Терминал 1');
   app.applyAssistant(proposal);
-  assert.equal(app.p.draft.classes.length,3);
+  assert.equal(app.p.draft.classes.length,1);
   app.p.envs.dev.rows.privateExample=[{id:'secret-record-for-test'}];
 
-  scenario=(input,frame)=>frame('done',{text:'У проекта три класса.'});
+  scenario=(input,frame)=>frame('done',{text:'У проекта один класс.'});
   const answer=await app.planAssistant({prompt:'Какие объекты есть?',projectId:id});
   assert.equal(answer.kind,'answer');
-  assert.equal(answer.text,'У проекта три класса.');
+  assert.equal(answer.text,'У проекта один класс.');
   const context=sent.at(-1).metadata;
-  assert.equal(context.entities.length,3);
+  assert.equal(context.entities.length,1);
   assert.ok(context.tables.length&&context.workflows.length);
   assert.equal(context.pages.length,0);
   assert(context.runtimeDefaults.perReadableClass.includes('register'));
@@ -64,6 +67,11 @@ async function test() {
   const corrected=await app.planAssistant({prompt:'Добавь стенды',projectId:id});
   assert.ok(sent.at(-1).feedback.includes('unknownField'));
   assert.ok(corrected.diff.length);
+  scenario=(input,frame)=>frame('done',input.feedback?{specification:{mode:'extend',entities:[{name:'Лаборатории',fields:[]}]}}:{text:'Если нужно, перейдём к реализации.'});
+  const content=await app.planAssistant({prompt:'Реализуй',projectId:id});
+  assert(content.operations.length);
+  assert(sent.slice(-2).every(r=>r.requireProposal));
+  assert.match(sent.at(-1).feedback,/propose_studio_changes/);
   for(const [wrong,message] of [[{projectId:'another'},/другой версии/],[{revision:'another'},/другой версии/]]){
     scenario=(input,frame)=>frame('done',{text:'Чужой ответ',...wrong});
     await assert.rejects(app.planAssistant({prompt:'Проверка',projectId:id}),message);

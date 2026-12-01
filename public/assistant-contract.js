@@ -43,8 +43,8 @@ const StudioAgentContract = (() => {
     optionsSource:contextKey,optionLabel:str,optionValue:str,variant:choice('accent','plain'),
     visibleIf:note,enabledIf:note,visibleWhen:filter,enabledWhen:filter
   },['id','type','title']);
-  const screen = obj({id,title:str,entity:str,kind:choice('custom','dashboard','wizard'),home:{type:'boolean'},
-    roles:list(str,16),density:choice('normal','compact'),params:list(obj({key:contextKey,label:str,value:scalar},['key','label']),16),
+  const screen = obj({id,title:str,entity:str,kind:choice('custom','dashboard','wizard','list','card'),home:{type:'boolean'},
+    roles:list(str,16),density:choice('normal','compact'),params:list(obj({key:contextKey,label:str,value:{anyOf:[scalar,choice('')]}},['key','label']),16),
     sources:list(viewSource,24),components:list(component,80)
   },['id','title','entity']);
   const refCheck = obj({entity:str,field:str,relatedField:str,localField:str,equals:scalar,message:note},['entity','field','relatedField','message']);
@@ -63,13 +63,33 @@ const StudioAgentContract = (() => {
     sla:obj({hours:{type:'integer',minimum:1,maximum:8760},workflow:str,state:str,when:obj({field:str,value:str},['field','value'])},['hours'])
   },['mode']);
   const guides=[
-    {id:'authoring',source:'Backlog E13-9…11, C4 §10',text:'Работайте с переданным открытым проектом. Используйте mode extend для пустого и заполненного черновика. Добавляйте определения в существующую модель, сохраняйте название проекта и его настройки. Представьте манифест на проверку и покажите diff. Изменения применяет человек в dev. Публикация в stage и prod выполняется отдельно.'},
+    {id:'authoring',source:'Backlog E13-9…11, C4 §10',text:'Работайте с переданным открытым проектом. Проверяйте metadata.draftState: при empty=true черновик пуст. pendingProposal содержит только неприменённые изменения. Создавайте недостающие объекты и экраны по требованиям в одном предложении. Используйте mode extend для пустого и заполненного черновика. Добавляйте определения в существующую модель, сохраняйте название проекта и его настройки. Представьте манифест на проверку и покажите diff. Изменения применяет человек в dev. Публикация в stage и prod выполняется отдельно.'},
     {id:'model',source:'HLD, модель данных и бизнес-объекты; E4–E5',text:'Таблица хранит поля. Класс задаёт операции и политики. entities создают таблицы и классы, relations задают ссылочные поля между классами. Для существующего класса добавляются только отсутствующие поля.'},
     {id:'runtime',source:'Studio Runtime и исходное ТЗ',text:'Каждый бизнес-объект автоматически доступен своей роли в штатном реестре с поиском, формами, карточкой и переходами. Страница в конструкторе для этого не нужна. «Реестр», «журнал», «карточка» и «паспорт» в ТЗ описывают пользовательские действия. Создавайте класс для самостоятельной деловой записи; повторное представление существующей записи нового класса не требует. Специализированные экраны создавайте через screens. Проектируйте путь пользователя: выбор записи, связанные данные, действие и наблюдаемый результат. Привяжите каждый элемент к данным или операции; для обычного списка достаточно штатного реестра. Вопросы, от которых зависит результат, задавайте через clarification. После ответа продолжайте исходное задание. Для проверок связей и пересчёта сроков используйте referenceChecks и schedules. Коды тестовых записей из ТЗ не являются объектами метамодели.'},
-    {id:'maintenance',source:'C4 §10, E12 и E13-11',text:'Используйте preset maintenance, когда требуется именно типовой маршрут ТОиР. Для собственного маршрута из ТЗ опишите его переходы и роли явно. Согласование диспетчером, права и процесс входят в этот профиль. Следующая итерация задаётся через mode extend и sla.hours, например 4 часа на согласование. Чтобы срок действовал только для аварийных, укажите sla.when с полем приоритета и его значением.'},
+    {id:'requirements',source:'ТЗ текущего проекта',text:'Стройте модель по текущему заданию и подтверждённым ответам. Заимствуйте из примеров только синтаксис. Упоминание ремонта, заявки или обслуживания само по себе не задаёт типовой процесс. Назначение исполнителя не означает согласование. Короткое подтверждение после обсуждения означает подготовить изменения по исходному ТЗ.'},
     {id:'automation',source:'E6, E7, E13',text:'Из ТЗ выделите жизненный цикл записи (workflows), исполнителей и машинные шаги (tasks). Для требований с автоматизацией включите их и связь перехода runTasks сразу в предложение. У процессов и задач стабильные id. Для существующего графа возьмите id из метаданных, добавляйте только новые узлы, рёбра, состояния и переходы. Новый процесс требует initial. Для ручного решения используйте approver; для машинной ветки branch с выходами yes/no. У задачи один input; обычные рёбра always. Переход передаёт class_id и record_id, дополнительные поля через mappings. В boLookup/boCreate/boUpdate params.entity указывает класс, output — ключ результата, recordKey — ключ ID, bindings — поля из input или literal. Права нужны на исходный объект и записи задач; включайте permissions для названных в требовании ролей. notify пишет в журнал. wait возможен только при отдельном запуске в редакторе задач.'},
     {id:'validation',source:'C4 §10, E13-2',text:'Проверьте спецификацию инструментом validate_specification. Повторно исправьте ошибки по path. Studio дополнительно проверит черновик теми же валидаторами, что и при импорте. Не передавайте исполняемый код, данные записей или SQL.'}
   ];
+  // Historical envelopes can still be validated. Generators receive only explicit model operations.
+  const authoringSchema={...schema,properties:{...schema.properties,mode:choice('extend')}};
+  delete authoringSchema.properties.preset;
+  function typedVariant(shape,types,common,extra=[],required=[]){
+    const keys=[...common,...extra,'type'];
+    return obj({...Object.fromEntries(keys.map(k=>[k,shape.properties[k]])),type:choice(...types)},[...shape.required,...required]);
+  }
+  const common=['id','title','parent','before','source','visibleIf','enabledIf','visibleWhen','enabledWhen'];
+  const uiComponent={anyOf:[
+    typedVariant(component,['Section','Split','Grid','Sidebar','Tabs','Card','Timeline','Status','Transitions','Approval','History','AutoForm'],common),
+    typedVariant(component,['Table','Detail'],common,['columns']),
+    typedVariant(component,['Input','Number','Checkbox','Text','Date','DateTime'],common,['field'],['field']),
+    typedVariant(component,['Lookup','Select'],common,['field','optionsSource','optionLabel','optionValue'],['field']),
+    typedVariant(component,['Chart','Kanban','Tree'],common,['field']),
+    typedVariant(component,['KPI'],common,['field','report']),
+    typedVariant(component,['Report'],common,['report']),
+    typedVariant(component,['Button'],common,['action','variant','target','createEntity','seed'],['action'])
+  ]};
+  const authorScreen={...screen,properties:{...screen.properties,components:list(uiComponent,80)}};
+  authoringSchema.properties.screens=list(authorScreen,16);
   function question(spec){
     if(!spec?.clarification)return null;
     const {question,choices=[]}=spec.clarification;
@@ -99,5 +119,5 @@ const StudioAgentContract = (() => {
     }else if(shape===schema&&!errors.length&&!input.preset&&!input.sla&&![input.entities,input.roles,input.relations,input.reports,input.tasks,input.workflows,input.permissions,input.screens,input.referenceChecks,input.schedules].some(x=>x?.length))issue('Опишите хотя бы одно изменение.');
     return errors.slice(0,30);
   }
-  return {schema,validate,guides,question};
+  return {schema,authoringSchema,validate,guides,question};
 })();

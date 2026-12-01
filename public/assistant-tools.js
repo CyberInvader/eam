@@ -1,6 +1,11 @@
 /* Studio's typed, browser-local assistant tools. A proposal is data and is applied only to a detached dev draft. */
 const StudioAssistantTools = (() => {
   const demoPrompt = 'Создай ТОиР для ремонтной службы. Нужны оборудование, заявки на ремонт и наряды. Диспетчер согласует заявку. После согласования создаётся связанный наряд. Выдели аварийные заявки по приоритету. Добавь отчёт по приоритетам заявок.';
+  function requestsTemplate(prompt,notes){
+    if(notes.trim())return false;
+    const command=prompt.trim();
+    return command===demoPrompt || /^(?:создай|собери|добавь|реализуй|используй)\s+(?:(?:типово[йе]|готовый)\s+)?(?:шаблон\s+)?тоир[.!]?$/iu.test(command);
+  }
   const maintenanceRoles = ['Диспетчер','Мастер','Механик'];
   const translit = Object.fromEntries(Array.from('абвгдеёжзийклмнопрстуфхцчшщъыьэюя').map((c,i)=>[c,['a','b','v','g','d','e','yo','zh','z','i','y','k','l','m','n','o','p','r','s','t','u','f','h','ts','ch','sh','sch','','y','','e','yu','ya'][i]]));
   const typeNames = {string:'Строка',number:'Целое число',decimal:'Дробное число',date:'Дата',datetime:'Дата и время',bool:'Флажок',enum:'Список'};
@@ -115,11 +120,19 @@ const StudioAssistantTools = (() => {
         page.root.children??=[];
         page.root.children.push(...EAM.copy(a.controls));break;
       }
+      case 'link_registry':
       case 'define_screen': {
-        const pages=Pages.list(model).slice(), index=pages.findIndex(p=>p.id===a.page.id);
-        if(index<0)pages.push(EAM.copy(a.page));else pages[index]=EAM.copy(a.page);
-        model.pages=pages;
         const nav=model.navigation??={mode:'pages',order:[],home:''};
+        if(op.tool==='link_registry'){
+          const routes=nav.registers??=[];
+          const index=routes.findIndex(r=>r.id===a.page.id);
+          if(index<0)routes.push(EAM.copy(a.page));else routes[index]=EAM.copy(a.page);
+        }else{
+          const pages=Pages.list(model).slice(), index=pages.findIndex(p=>p.id===a.page.id);
+          if(index<0)pages.push(EAM.copy(a.page));else pages[index]=EAM.copy(a.page);
+          model.pages=pages;
+          if(nav.registers)nav.registers=nav.registers.filter(r=>r.id!==a.page.id);
+        }
         if(Array.isArray(nav.order)&&!nav.order.includes(a.page.id))nav.order.push(a.page.id);
         if(a.home){nav.mode='pages';nav.home=a.page.id;}
         break;
@@ -167,7 +180,7 @@ const StudioAssistantTools = (() => {
       const f=WorkflowEngine.forClass(model,target);
       return {answer:'«'+target.name+'» использует таблицу '+target.table+'. Поля: '+target.attrs.map(a=>a.label+(a.required?' (обязательно)':'')).join(', ')+'.'+(f?' Процесс «'+f.name+'»: '+f.states.map(s=>s.name).join(' → ')+'.':''),issues:[]};
     }
-    return {answer:'Проверка определений Studio прошла. Классов: '+model.classes.length+', страниц: '+Pages.list(model).length+', процессов: '+(model.workflows||[]).length+'.'+(model.classes.length?' Чтобы посмотреть поля и процесс, спросите про класс «'+model.classes[0].name+'».':' Можно начать с «Создай ТОиР».'),issues:[]};
+    return {answer:'Проверка определений Studio прошла. Классов: '+model.classes.length+', страниц: '+Pages.list(model).length+', процессов: '+(model.workflows||[]).length+'.'+(model.classes.length?' Чтобы посмотреть поля и процесс, спросите про класс «'+model.classes[0].name+'».':' Можно приложить техническое задание или описать рабочий сценарий.'),issues:[]};
   }
   const localTypeLabels={строка:'string',текст:'string',string:'string',число:'number',целое:'number',integer:'number',number:'number',дробное:'decimal',decimal:'decimal',дата:'date',date:'date','дата и время':'datetime',datetime:'datetime',флаг:'bool',boolean:'bool',bool:'bool'};
   const unquote=s=>s.trim().replace(/^[«"“']|[»"”']$/g,'').trim();
@@ -186,8 +199,7 @@ const StudioAssistantTools = (() => {
   function readLocal(prompt,requirements){
     const raw=[prompt,requirements].filter(Boolean).join('\n');
     const lines=raw.replace(/\r/g,'').replace(/^Уточнение пользователя:\s*/gimu,'').replace(/\*\*/g,'').split(/[\n.!?]+/u).map(s=>s.trim().replace(/^\s*[-*#•]+\s*/,'')).filter(Boolean);
-    const targetedEdit=/^\s*(?:(?:добавь|создай|измени|поменяй|установи)\s+)?(?:sla|срок|поле|объект|класс|таблиц[ау])\s/iu.test(prompt);
-    const spec={entities:[],preset:!targetedEdit&&/(?:тои[рp]|maintenance management|техническ[а-яё\s]+обслуживан[а-яё]*\s+и\s+ремонт)/iu.test(raw)?'maintenance':''};
+    const spec={entities:[],preset:requestsTemplate(prompt,requirements)?'maintenance':''};
     const hrs=raw.match(/(?:sla|срок согласования)\s*(?:на|до|равен|равным|=|:)?\s*(\d+)\s*(?:ч|час|hour|h)/iu);
     if(hrs){
       spec.sla={hours:Number(hrs[1])};
@@ -271,20 +283,22 @@ const StudioAssistantTools = (() => {
     return changes;
   }
   const proposalId=p=>'ai-'+revision([p.contextId,p.baseVersion,p.mode,p.appName,p.operations]);
-  function propose({prompt='',requirements='',model,appName='',contextId='',specification}){
+  function propose({prompt='',requirements='',model,appName='',contextId='',specification,previousProposal}){
     if(!model)throw Error('Откройте контекст Studio.');
     const notes=requirementsText(requirements),combined=prompt+'\n'+notes;
     if(typeof prompt!=='string'||!combined.trim())throw Error('Опишите приложение или приложите текст ТЗ.');
     if(combined.length>300000)throw Error('Сократите ТЗ до 300 000 символов или разделите его на несколько запросов.');
     const spec=specification||readLocal(prompt,notes);
     if(typeof spec!=='object'||Array.isArray(spec))throw Error('Ожидается структурированное описание приложения.');
-    const draft=EAM.copy(model),ops=[],warnings=[];
+    const draft=previousProposal?materialize(previousProposal,{model,contextId}):EAM.copy(model);
+    const ops=[...(previousProposal?.operations||[])],warnings=[...(previousProposal?.warnings||[])],registryNotes=[...(previousProposal?.notes||[])];
     const push=(tool,label,args)=>{const op=operation(tool,label,args);applyOp(draft,op);ops.push(op);};
     function entity(label,id,table,fields){
       push('create_entity','Класс «'+label+'» и таблица '+table+' · '+fields.map(f=>f.name).join(', '),{name:label,classId:id,tableId:table,fields});
     }
     const preset=spec.preset||'';
     if(preset&&!['maintenance'].includes(preset))throw Error('Неизвестный профиль: '+preset+'. Перечислите нужные объекты и поля.');
+    if(preset&&!requestsTemplate(prompt,notes))throw Error('Опишите объекты, роли и переходы из текущего ТЗ явно. Типовой профиль не выбран пользователем. Верните полное предложение без preset.');
     const roles=list(spec.roles||[],'роли',18).map(r=>name(r,'Название роли'));
     const needsRepairRoles=preset&&(!WorkflowEngine.forClass(draft,'RepairRequest')||maintenanceEntities.some(m=>!draft.classes.some(c=>c.id===m.id)));
     const newRoles=[...new Set([...(needsRepairRoles?maintenanceRoles:[]),...roles])].filter(r=>!ApplicationSettings.roles(draft).includes(r));
@@ -396,7 +410,7 @@ const StudioAssistantTools = (() => {
     if(spec.screens?.length||spec.referenceChecks?.length||spec.schedules?.length){
       const invalid=StudioAgentContract.validate(spec);
       if(invalid.length)throw Error(invalid.map(e=>e.path+' · '+e.message).join('\n'));
-      StudioAssistantScreens.plan(draft,spec,push);
+      StudioAssistantScreens.plan(draft,spec,push,registryNotes);
     }
     if(spec.sla){
       const hours=spec.sla.hours;
@@ -418,7 +432,8 @@ const StudioAssistantTools = (() => {
         if(notes)throw Error('Для разбора этого ТЗ выберите онлайн-помощника. Встроенный планировщик распознаёт явно перечисленные объекты и поля.');
         throw Error('Какие объекты и поля нужны? Например: «Объект Материалы: название, количество (число)».');
       }
-      const unchanged=Error('Все запрошенные изменения уже есть в черновике.');
+      const unchanged=Error(['Все запрошенные изменения уже есть в черновике.',...registryNotes].join('\n'));
+      unchanged.registryCovered=registryNotes.length>0;
       unchanged.code='studio_no_changes';
       throw unchanged;
     }
@@ -429,7 +444,7 @@ const StudioAssistantTools = (() => {
       warnings.push(step.requirement+' · '+step.editor+' · '+step.action);
     }
     const diff=manifestDiff(model,draft);
-    const result={mode:'extend',contextId,appName:appName||'Текущий проект',baseVersion:revision(model),operations:ops,diff,warnings,summary:'Изменения черновика · '+draft.classes.length+' кл. · '+draft.pages.length+' стр. · '+(draft.workflows||[]).length+' проц. · '+TaskRunner.definitions(draft).length+' зад.'};
+    const result={mode:'extend',contextId,appName:appName||'Текущий проект',baseVersion:revision(model),operations:ops,diff,warnings:[...new Set(warnings)],notes:[...new Set(registryNotes)],summary:'Изменения черновика · '+draft.classes.length+' кл. · '+draft.pages.length+' стр. · '+(draft.workflows||[]).length+' проц. · '+TaskRunner.definitions(draft).length+' зад.'};
     result.id=proposalId(result);return result;
   }
   function materialize(proposal,{model,contextId=''}){

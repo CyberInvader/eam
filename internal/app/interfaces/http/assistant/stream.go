@@ -24,7 +24,9 @@ type chatRequest struct {
 		Role string `json:"role"`
 		Text string `json:"text"`
 	} `json:"history"`
-	Feedback string `json:"feedback"`
+	Feedback        string `json:"feedback"`
+	RequireProposal bool   `json:"requireProposal"`
+	UseDefaults     bool   `json:"useDefaults"`
 }
 type frame struct {
 	Code          string          `json:"code,omitempty"`
@@ -48,7 +50,7 @@ func (r *Router) stream(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "Некорректный или слишком большой запрос.", 400)
 		return
 	}
-	input := dtos.ChatInput{ProjectID: v.ProjectID, Revision: v.Revision, AppName: v.AppName, Prompt: v.Prompt, Requirements: v.Requirements, Metadata: v.Metadata, Feedback: v.Feedback}
+	input := dtos.ChatInput{ProjectID: v.ProjectID, Revision: v.Revision, AppName: v.AppName, Prompt: v.Prompt, Requirements: v.Requirements, Metadata: v.Metadata, Feedback: v.Feedback, RequireProposal: v.RequireProposal, UseDefaults: v.UseDefaults}
 	for _, m := range v.History {
 		input.History = append(input.History, dtos.Message{Role: m.Role, Text: m.Text})
 	}

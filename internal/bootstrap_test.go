@@ -183,6 +183,7 @@ func TestStreamingChatAndToolProposal(t *testing.T) {
 	s := startStudio(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Model, Instructions              string
+			ToolChoice                       string `json:"tool_choice"`
 			Store, Stream, ParallelToolCalls bool
 			Input                            []struct{ Role, Content string }
 			Tools                            []struct {
@@ -194,8 +195,12 @@ func TestStreamingChatAndToolProposal(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if !q.Stream || q.Store || q.Model != "gpt-4.1" || !strings.Contains(q.Instructions, "интегратор") || len(q.Tools) != 1 || q.Tools[0].Name != "propose_studio_changes" || !strings.Contains(string(q.Tools[0].Parameters), "entities") || len(q.Input) != 2 || !strings.Contains(q.Input[1].Content, "Учёт активов") {
+		if !q.Stream || q.Store || q.Model != "gpt-4.1" || !strings.Contains(q.Instructions, "интегратор") || len(q.Tools) != 1 || q.Tools[0].Name != "propose_studio_changes" || q.ToolChoice != "required" || strings.Contains(string(q.Tools[0].Parameters), `"preset"`) || !strings.Contains(string(q.Tools[0].Parameters), "entities") || len(q.Input) != 2 || !strings.Contains(q.Input[1].Content, "Учёт активов") {
 			t.Error("missing Studio context or function schema")
+		}
+		var contract struct{ Properties map[string]json.RawMessage }
+		if err := json.Unmarshal(q.Tools[0].Parameters, &contract); err != nil || contract.Properties["clarification"] != nil || !strings.Contains(string(contract.Properties["screens"]), `"anyOf"`) {
+			t.Error("delegated generation must use the component-specific schema without clarification")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Готовлю\"}\n\n")
@@ -209,10 +214,10 @@ func TestStreamingChatAndToolProposal(t *testing.T) {
 			return
 		}
 		fmt.Fprint(w, "data: "+`{"type":"response.output_item.added","item":{"type":"function_call"}}`+"\n\n")
-		fmt.Fprint(w, "data: "+`{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Готовлю план"}]},{"type":"function_call","name":"propose_studio_changes","arguments":"{\"mode\":\"extend\",\"preset\":\"maintenance\"}"}]}}`+"\n\n")
+		fmt.Fprint(w, "data: "+`{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Готовлю план"}]},{"type":"function_call","name":"propose_studio_changes","arguments":"{\"mode\":\"extend\",\"entities\":[{\"name\":\"Замеры\",\"fields\":[]}]}"}]}}`+"\n\n")
 	}))
 	cookie := s.login()
-	r := s.send(context.Background(), "POST", "/api/assistant/chat", s.server.URL, chatBody, cookie)
+	r := s.send(context.Background(), "POST", "/api/assistant/chat", s.server.URL, strings.Replace(chatBody, "{", `{"useDefaults":true,`, 1), cookie)
 	defer r.Body.Close()
 	if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-ndjson") {
 		t.Fatal("missing stream")
@@ -226,7 +231,7 @@ func TestStreamingChatAndToolProposal(t *testing.T) {
 		t.Fatal(f)
 	}
 	f := nextFrame(t, b)
-	if f.Type != "done" || f.Text != "Готовлю план" || !strings.Contains(string(f.Specification), "maintenance") {
+	if f.Type != "done" || f.Text != "Готовлю план" || !strings.Contains(string(f.Specification), "Замеры") {
 		t.Fatal(f)
 	}
 }

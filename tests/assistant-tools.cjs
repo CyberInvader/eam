@@ -13,6 +13,10 @@ const {EAM,StudioAssistantTools:ai,WorkflowEngine:flow,ObjectStore:store}=vm.run
 const project=EAM.emptyProject(),contextId='tenant:source',model=project.draft;
 const options={project,contextId,editable:true};
 const proposal=ai.propose({prompt:ai.demoPrompt,model,contextId,appName:'Ремонтный участок'});
+const metrology=ai.propose({prompt:'Реализуй',requirements:'ТЗ поступило от отдела ТОиР. Класс Весы: Показание (дробное).',model,contextId});
+assert.equal(metrology.operations.length,1);
+assert.equal(metrology.operations[0].args.name,'Весы');
+assert.throws(()=>ai.propose({prompt:'Реализуй',requirements:'Учёт услуг',model,contextId,specification:{mode:'extend',preset:'maintenance'}}),/без preset/);
 const created=ai.apply(proposal,options);
 assert.equal(created.mode,'extend');
 assert.equal(created.appName,'Ремонтный участок');

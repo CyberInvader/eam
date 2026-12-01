@@ -54,6 +54,9 @@ async function acceptance(){
   assert.equal(JSON.stringify(app.state.spaces),spaces);
   assert.equal(app.state.projects[source].draft.classes.length,3);
   assert.throws(()=>app.applyAssistant(external),/изменился/);
+  assert(!plan.operations.some(op=>op.tool==='set_repair_invariant'||op.tool==='set_repair_permissions'));
+  const explicit=await app.planAssistant({prompt:'Создай ТОиР'});
+  app.applyAssistant(explicit);
   await assert.rejects(app.planAssistant({prompt:'Создай ТОиР'}),/уже есть/);
   const values=new Map();
   const {app:tab}=boot({getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)});

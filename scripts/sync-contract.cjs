@@ -3,9 +3,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const code=fs.readFileSync(path.join(root,'public','assistant-contract.js'),'utf8');
-const schema=vm.runInNewContext(code+';StudioAgentContract.schema');
-// The portable contract accepts historic create envelopes. The cloud tool edits its open project.
-schema.properties.mode.enum=['extend'];
+const schema=vm.runInNewContext(code+';StudioAgentContract.authoringSchema');
 const content=JSON.stringify(schema,null,2)+'\n';
 const dest=path.join(root,'assets','context','specification.json');
 if(process.argv.includes('--check')){

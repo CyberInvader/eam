@@ -3,7 +3,7 @@ const ApplicationSettings = (()=>{
   function roles(model) { return model.roles ?? EAM.roles; }
 
   function pages(model) {
-    const all=Pages.list(model), order=model.navigation?.order;
+    const all=Pages.destinations(model), order=model.navigation?.order;
     if(!Array.isArray(order))return all;
     const remaining=new Map(all.map(page=>[page.id,page])), sorted=[];
     for(const id of order) {
@@ -38,6 +38,7 @@ const ApplicationSettings = (()=>{
       add(cls.onCreateSchedule,'runAs','single',path+'/onCreateSchedule/runAs');
     }
     for(const p of model.pages||[])add(p,'roles','list','/pages/'+p.id+'/roles');
+    if(Array.isArray(model.navigation?.registers))for(const [i,r] of model.navigation.registers.entries())if(r)add(r,'roles','list','/navigation/registers/'+i+'/roles');
     for(const [i,r] of (model.reports||[]).entries())add(r,'exportRoles','list','/reports/'+i+'/exportRoles');
     for(const [i,s] of (model.steps||[]).entries())add(s,'role','single','/steps/'+i+'/role');
     function transition(t,path){
@@ -128,6 +129,12 @@ const ApplicationSettings = (()=>{
     const nav=model.navigation;
     if(nav){
       const ids=new Set(Pages.list(model).map(p=>p.id));
+      if(nav.registers!=null&&!Array.isArray(nav.registers))push('/navigation/registers','Ожидается список ссылок на реестры.');
+      else for(const [i,r] of (nav.registers||[]).entries()){
+        if(!r||r.kind!=='registry'||!validName(r.title)||!validName(r.id)||ids.has(r.id)||!model.classes.some(c=>c.id===r.cls))
+          push('/navigation/registers/'+i,'Проверьте класс и идентификатор ссылки на реестр.');
+        else ids.add(r.id);
+      }
       if(nav.home&&!ids.has(nav.home))push('/navigation/home','Выберите существующую главную страницу.');
       if(nav.order&&(!Array.isArray(nav.order)||new Set(nav.order).size!==nav.order.length||nav.order.some(id=>!ids.has(id))))
         push('/navigation/order','Обновите порядок меню: проверьте удалённые и повторяющиеся страницы.');
@@ -178,8 +185,11 @@ const AppSettings = {
     setRoles(next){
       if(!this.editable||!this.active)return;
       const id=this.active.id;
-      if(!this.model.pages)this.model.pages=EAM.copy(this.pages);
-      this.model.pages.find(p=>p.id===id).roles=next;
+      if(this.active.kind==='registry')this.active.roles=next;
+      else{
+        if(!this.model.pages)this.model.pages=EAM.copy(Pages.list(this.model));
+        this.model.pages.find(p=>p.id===id).roles=next;
+      }
       this.error='';this.notice='Доступ к странице сохранён в черновике.';
     },
     changeScope(mode) {

@@ -11,17 +11,31 @@ const StudioCloudChat=(()=>{
    });
    meta.tables=(model.tables||[]).map(t=>({id:t.id,name:t.name,fields:(t.fields||[]).map(f=>({id:f.id,name:f.label||f.name,type:f.type})),indexes:t.indexes}));
    meta.relations=model.relations||[];
+   meta.eventRules=model.eventRules||[];
    meta.pages=(model.pages||[]).map(p=>({id:p.id,name:p.name||p.title,kind:p.kind,cls:p.cls,
      route:p.route,roles:p.roles,sources:p.sources,params:p.params,paramLabels:p.paramLabels,components:p.root}));
    meta.reports=model.reports||[];
    meta.navigation=model.navigation;
    return meta;
  }
+ function pendingDefinitions(input,current){
+   const proposal=input.previousProposal;
+   if(!proposal)return undefined;
+   const preview=StudioAssistantTools.materialize(proposal,{model:input.model,contextId:input.contextId});
+   const working=definitions(preview),delta={};
+   for(const key of ['roles','entities','tables','relations','workflows','tasks','pages','reports','eventRules']){
+     const applied=new Set((current[key]||[]).map(v=>StudioAssistantTools.revision(v)));
+     const added=(working[key]||[]).filter(v=>!applied.has(StudioAssistantTools.revision(v)));
+     if(added.length)delta[key]=added;
+   }
+   if(StudioAssistantTools.revision(current.navigation||{})!==StudioAssistantTools.revision(working.navigation||{}))delta.navigation=working.navigation;
+   return {status:'awaiting_dev_apply',baseRevision:proposal.baseVersion,changes:delta};
+ }
  async function request(input,revision,feedback){
    const response=await fetch('/api/assistant/chat',{method:'POST',credentials:'same-origin',cache:'no-store',
      headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},signal:input.signal,
      body:JSON.stringify({projectId:input.projectId,revision,appName:input.appName,prompt:input.prompt,requirements:input.requirements||'',
-       metadata:definitions(input.model),history:(input.history||[]).slice(-16).map(m=>({role:m.role,text:String(m.text||'').slice(0,3500)})),feedback})});
+       requireProposal:!!(input.requireProposal||feedback),useDefaults:!!input.useDefaults,metadata:input.metadata,history:(input.history||[]).slice(-16).map(m=>({role:m.role,text:String(m.text||'').slice(0,3500)})),feedback})});
    if(response.status===401){location.assign('/login'+location.search);throw Error('Сессия завершилась. Войдите в Studio.');}
    if(!response.ok||!response.body)throw Error('Сервер чата отклонил запрос ('+response.status+').');
    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -42,29 +56,83 @@ const StudioCloudChat=(()=>{
      throw Error('Ответ модели прервался. Повторите сообщение.');
    }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
  }
+ function checkRequestedWorkspaces(model){
+   const nodes=[];
+   const visit=n=>{if(!n)return;nodes.push(n);for(const child of n.children||[])visit(child);};
+   for(const page of model.pages||[])visit(page.root);
+   const hasQueue=nodes.some(n=>['Table','Kanban','Tree'].includes(n.type));
+   const hasAnalysis=nodes.some(n=>['Chart','KPI','Report'].includes(n.type));
+   if(!hasQueue||!hasAnalysis)throw Error('В готовых страницах отсутствует '+[!hasQueue&&'рабочая очередь',!hasAnalysis&&'аналитика'].filter(Boolean).join(' и ')+'. Добавьте запрошенные рабочие места с источниками данных и действиями.');
+ }
  async function plan(input,build,checkCurrent){
+   const command=(input.message||input.prompt||'').trim();
+   const inquiry=/^(?:(?:также|ещ[её]|и)\s+)?(?:объясни|расскажи|опиши|посоветуй|почему|зачем|как|каки[ехй]|можно ли|что уже|правда ли|надо ли|не (?:создавай|делай|добавляй))(?=$|[\s,.!?])/iu.test(command);
+   const implement=!inquiry && /(?:^|[\s,])(?:реализуй|собери|выполни|внедри|создай|добавь|настрой|исправь|разработай|построй|сделай|сформируй|implement|build|create)(?=$|[\s,.!?])/iu.test(command);
+   const designRequest=!inquiry && /(?:все|необходимые|необходиме|нужные)[^.!?]{0,28}(?:экраны|рабочие места)/iu.test(command)&&implement;
+   const screenSelection=!inquiry && /^(?:экран|рабочее место|дашборд|очередь|учередь|аналитик[ау])(?:\s|$)/iu.test(command)&&!command.includes('?');
+   const delegated=!!input.useDefaults||designRequest||/(?:без\s+(?:дополнительных\s+)?(?:во+про+сов|уточнений)|на (?:тво[её]|сво[её]) усмотрение|сам (?:от себя|реши|выбери|добавь))/iu.test(command);
+   const metadata=definitions(input.model);
    const revision=StudioAssistantTools.revision(input.model);
+   metadata.draftState.projectId=input.projectId;
+   metadata.draftState.revision=revision;
+   metadata.pendingProposal=pendingDefinitions(input,metadata);
+   const statusQuery=/^(?:что (?:уже |сейчас )?(?:создано|настроено|есть) (?:в (?:этом |моём |текущем )?(?:проекте|приложении|черновике))|(?:этот |мой )?(?:проект|черновик) пуст(?:ой)?)[?!. ]*$/iu;
+   if(statusQuery.test(command)){
+     const c=metadata.draftState.counts;
+     const scope=metadata.draftState.empty?'Сохранённый черновик dev пуст.':'В сохранённом dev: '+c.entities+' БО, '+c.pages+' стр., '+c.workflows+' проц., '+c.tasks+' зад.';
+     return {kind:'answer',text:scope+(metadata.pendingProposal?' В беседе есть отдельное предложение, ожидающее применения.':''),providerLabel:'Состояние проекта Studio'};
+   }
+   metadata.interaction={clarifications:delegated?'use_defaults':'business_blockers_only'};
+   const requireProposal=!!input.requireProposal||implement||screenSelection||delegated&&!inquiry;
+   input={...input,metadata,useDefaults:delegated&&requireProposal,requireProposal};
    let feedback='';
-   for(let attempt=0;attempt<2;attempt++){
+   const diagnostics=new Set();
+   const wantsBoth=requireProposal&&/(?:очеред|учеред)/iu.test(input.prompt)&&/аналитик/iu.test(input.prompt)&&!/(?:без|убери|исключи)\s+(?:очеред|аналитик)/iu.test(command);
+   const attempts=4;
+   for(let attempt=0;attempt<attempts;attempt++){
      const result=await request(input,revision,feedback);
      checkCurrent?.(revision);
-     if(!result.specification)return {kind:'answer',text:result.text,providerLabel:'OpenAI · онлайн'};
+     if(!result.specification&&!input.requireProposal&&!feedback)return {kind:'answer',text:result.text,providerLabel:'OpenAI · онлайн'};
      if(StudioAssistantTools.revision(input.model)!==revision)throw Error('Черновик изменился. Повторите запрос.');
      try{
+       if(!result.specification)throw Error('Для команды сборки верните изменения по исходному ТЗ через propose_studio_changes или уточнение в clarification.');
        if(result.specification.clarification){
+         if(input.useDefaults)throw Error('Пользователь делегировал выбор. Сформируйте изменения с обратимыми настройками по имеющимся требованиям.');
          const errors=StudioAgentContract.validate(result.specification);
          if(errors.length)throw Error(errors.map(e=>e.path+' · '+e.message).join('\n'));
          return {...StudioAgentContract.question(result.specification),providerLabel:'OpenAI · онлайн'};
        }
-       const proposal=build(result.specification,revision);
-       return {...proposal,summary:result.text||proposal.summary,providerLabel:'OpenAI · онлайн'};
+       const spec=result.specification;
+       if(metadata.draftState.empty&&!metadata.pendingProposal&&!spec.entities?.length&&(spec.screens?.length||spec.workflows?.length||spec.tasks?.some(t=>t.inputClass)))
+         throw Error('В сохранённом dev нет классов. Включите в одно предложение необходимые entities, поля, relations, права и запрошенные экраны.');
+       let proposal;
+       try{proposal=build(spec,revision);}
+       catch(error){
+         if(error.code==='studio_no_changes'&&wantsBoth)checkRequestedWorkspaces(input.model);
+         throw error;
+       }
+       if(wantsBoth){
+         const finalModel=proposal.operations?StudioAssistantTools.materialize(proposal,{model:input.model,contextId:input.contextId}):input.model;
+         checkRequestedWorkspaces(finalModel);
+       }
+       return {...proposal,providerLabel:'OpenAI · онлайн'};
      }catch(error){
        if(error.code==='studio_no_changes'){
-         const steps=(result.specification.manualSteps||[]).map(s=>s.requirement+' · '+s.editor+' · '+s.action);
+         const steps=(result.specification?.manualSteps||[]).map(s=>s.requirement+' · '+s.editor+' · '+s.action);
          return {kind:'answer',text:[error.message,...steps].join('\n'),providerLabel:'OpenAI · онлайн'};
        }
-       if(attempt===1||input.signal?.aborted)throw error;
-       feedback=JSON.stringify({error:error.message,specification:result.specification}).slice(0,14000);
+       if(input.signal?.aborted)throw error;
+       const issue=String(error.message).slice(0,2000);
+       diagnostics.add(issue);
+       if(attempt===attempts-1){
+         const failed=Error('Studio не смогла собрать проверяемое предложение. Черновик не изменён.');
+         failed.diagnostics=[...diagnostics];throw failed;
+       }
+       feedback=JSON.stringify({error:issue,previousIssues:[...diagnostics].slice(0,-1),specification:result.specification});
+       if(feedback.length>14000)feedback=JSON.stringify({error:issue,previousIssues:[...diagnostics].slice(0,-1),
+         rejectedComponents:(result.specification?.screens||[]).flatMap(p=>(p.components||[]).filter(n=>issue.includes(n.title)).map(n=>({page:p.id,node:n}))).slice(0,3).map(v=>JSON.stringify(v).slice(0,900)),
+         sections:Object.keys(result.specification||{}),
+         instruction:'Сформируйте полную исправленную спецификацию по исходному ТЗ с учётом ошибки. Сохраните все запрошенные сценарии.'});
        input.onProgress?.({type:'reset',text:'Исправляю план по результату проверки Studio…'});
      }
    }

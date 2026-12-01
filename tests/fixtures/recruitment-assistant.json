@@ -1,0 +1,680 @@
+{
+  "mode": "extend",
+  "roles": [
+    "Рекрутер",
+    "Руководитель подбора"
+  ],
+  "entities": [
+    {
+      "name": "Вакансии",
+      "fields": [
+        {
+          "name": "Название",
+          "type": "string"
+        },
+        {
+          "name": "Подразделение",
+          "type": "string"
+        },
+        {
+          "name": "Статус",
+          "type": "enum",
+          "options": [
+            "Открыта",
+            "Приостановлена",
+            "Закрыта"
+          ]
+        },
+        {
+          "name": "Дата открытия",
+          "type": "date"
+        }
+      ]
+    },
+    {
+      "name": "Кандидаты",
+      "fields": [
+        {
+          "name": "Имя",
+          "type": "string"
+        },
+        {
+          "name": "Дата отклика",
+          "type": "date"
+        },
+        {
+          "name": "Источник отклика",
+          "type": "enum",
+          "options": [
+            "Карьерный сайт",
+            "Рекомендация",
+            "Прямой поиск"
+          ]
+        },
+        {
+          "name": "Приоритет",
+          "type": "enum",
+          "options": [
+            "Обычный",
+            "Высокий"
+          ]
+        },
+        {
+          "name": "Рекрутер",
+          "type": "string"
+        },
+        {
+          "name": "Заметка",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "Собеседования",
+      "fields": [
+        {
+          "name": "Тема",
+          "type": "string"
+        },
+        {
+          "name": "Начало",
+          "type": "datetime"
+        },
+        {
+          "name": "Интервьюер",
+          "type": "string"
+        },
+        {
+          "name": "Итог",
+          "type": "enum",
+          "options": [
+            "Запланировано",
+            "Пройдено",
+            "Отменено"
+          ]
+        },
+        {
+          "name": "Обратная связь",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "from": "Кандидаты",
+      "to": "Вакансии",
+      "field": "Вакансия"
+    },
+    {
+      "from": "Собеседования",
+      "to": "Кандидаты",
+      "field": "Кандидат"
+    },
+    {
+      "from": "Собеседования",
+      "to": "Вакансии",
+      "field": "Вакансия"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "Рекрутер",
+      "entity": "Вакансии",
+      "read": true,
+      "create": true,
+      "update": true
+    },
+    {
+      "role": "Рекрутер",
+      "entity": "Кандидаты",
+      "read": true,
+      "create": true,
+      "update": true
+    },
+    {
+      "role": "Рекрутер",
+      "entity": "Собеседования",
+      "read": true,
+      "create": true,
+      "update": true
+    },
+    {
+      "role": "Руководитель подбора",
+      "entity": "Вакансии",
+      "read": true,
+      "create": false,
+      "update": false
+    },
+    {
+      "role": "Руководитель подбора",
+      "entity": "Кандидаты",
+      "read": true,
+      "create": false,
+      "update": false
+    },
+    {
+      "role": "Руководитель подбора",
+      "entity": "Собеседования",
+      "read": true,
+      "create": false,
+      "update": false
+    },
+    {
+      "role": "Оператор",
+      "entity": "Вакансии",
+      "read": false,
+      "create": false,
+      "update": false
+    },
+    {
+      "role": "Оператор",
+      "entity": "Кандидаты",
+      "read": false,
+      "create": false,
+      "update": false
+    },
+    {
+      "role": "Оператор",
+      "entity": "Собеседования",
+      "read": false,
+      "create": false,
+      "update": false
+    }
+  ],
+  "referenceChecks": [
+    {
+      "entity": "Собеседования",
+      "field": "Кандидат",
+      "relatedField": "Вакансия",
+      "localField": "Вакансия",
+      "message": "Кандидат откликнулся на другую вакансию."
+    }
+  ],
+  "reports": [
+    {
+      "entity": "Вакансии",
+      "name": "Вакансии по подразделениям",
+      "field": "Подразделение"
+    }
+  ],
+  "workflows": [
+    {
+      "id": "candidate-pipeline",
+      "name": "Этапы подбора",
+      "entity": "Кандидаты",
+      "initial": "received",
+      "states": [
+        {
+          "id": "received",
+          "name": "Новый отклик"
+        },
+        {
+          "id": "review",
+          "name": "Рассмотрение"
+        },
+        {
+          "id": "interview",
+          "name": "Интервью"
+        },
+        {
+          "id": "offer",
+          "name": "Предложение"
+        },
+        {
+          "id": "hired",
+          "name": "Принят"
+        },
+        {
+          "id": "rejected",
+          "name": "Отказ"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "received-review",
+          "name": "Взять в работу",
+          "role": "Рекрутер",
+          "from": "received",
+          "to": "review"
+        },
+        {
+          "id": "review-interview",
+          "name": "Пригласить на интервью",
+          "role": "Рекрутер",
+          "from": "review",
+          "to": "interview"
+        },
+        {
+          "id": "interview-offer",
+          "name": "Подготовить предложение",
+          "role": "Рекрутер",
+          "from": "interview",
+          "to": "offer"
+        },
+        {
+          "id": "offer-hired",
+          "name": "Оформить выход",
+          "role": "Рекрутер",
+          "from": "offer",
+          "to": "hired"
+        },
+        {
+          "id": "received-rejected",
+          "name": "Зафиксировать отказ",
+          "role": "Рекрутер",
+          "from": "received",
+          "to": "rejected"
+        },
+        {
+          "id": "review-rejected",
+          "name": "Зафиксировать отказ",
+          "role": "Рекрутер",
+          "from": "review",
+          "to": "rejected"
+        },
+        {
+          "id": "interview-rejected",
+          "name": "Зафиксировать отказ",
+          "role": "Рекрутер",
+          "from": "interview",
+          "to": "rejected"
+        },
+        {
+          "id": "offer-rejected",
+          "name": "Зафиксировать отказ",
+          "role": "Рекрутер",
+          "from": "offer",
+          "to": "rejected"
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "candidate-queue",
+      "title": "Очередь кандидатов",
+      "entity": "Вакансии",
+      "roles": [
+        "Рекрутер"
+      ],
+      "home": true,
+      "sources": [
+        {
+          "name": "candidates",
+          "kind": "bo",
+          "entity": "Кандидаты",
+          "link": {
+            "source": "main",
+            "from": "id",
+            "to": "Вакансия"
+          },
+          "sort": "Дата отклика",
+          "direction": "asc"
+        },
+        {
+          "name": "meetings",
+          "kind": "bo",
+          "entity": "Собеседования",
+          "link": {
+            "source": "candidates",
+            "from": "id",
+            "to": "Кандидат"
+          },
+          "sort": "Начало"
+        }
+      ],
+      "components": [
+        {
+          "id": "work",
+          "type": "Split",
+          "title": "Работа с откликами"
+        },
+        {
+          "id": "positions",
+          "type": "Section",
+          "title": "Выберите вакансию",
+          "parent": "work"
+        },
+        {
+          "id": "jobs",
+          "type": "Table",
+          "title": "Вакансии в работе",
+          "source": "main",
+          "columns": [
+            "Название",
+            "Подразделение",
+            "Статус"
+          ],
+          "parent": "positions"
+        },
+        {
+          "id": "queue",
+          "type": "Section",
+          "title": "Кандидаты по выбранной вакансии",
+          "parent": "work"
+        },
+        {
+          "id": "candidates",
+          "type": "Table",
+          "title": "Очередь откликов",
+          "source": "candidates",
+          "columns": [
+            "Имя",
+            "Дата отклика",
+            "Приоритет",
+            "Рекрутер"
+          ],
+          "parent": "queue"
+        },
+        {
+          "id": "person",
+          "type": "Detail",
+          "title": "Выбранный кандидат",
+          "source": "candidates",
+          "columns": [
+            "Имя",
+            "Приоритет",
+            "Источник отклика",
+            "Заметка"
+          ],
+          "parent": "queue"
+        },
+        {
+          "id": "state",
+          "type": "Status",
+          "title": "Текущий этап",
+          "source": "candidates",
+          "parent": "queue"
+        },
+        {
+          "id": "route",
+          "type": "Transitions",
+          "title": "Продвинуть по воронке",
+          "source": "candidates",
+          "parent": "queue"
+        },
+        {
+          "id": "history",
+          "type": "Table",
+          "title": "Собеседования кандидата",
+          "source": "meetings",
+          "columns": [
+            "Начало",
+            "Интервьюер",
+            "Итог"
+          ],
+          "parent": "queue"
+        },
+        {
+          "id": "schedule",
+          "type": "Button",
+          "title": "Назначить собеседование",
+          "source": "candidates",
+          "action": "create",
+          "createEntity": "Собеседования",
+          "seed": [
+            {
+              "from": "id",
+              "to": "Кандидат"
+            },
+            {
+              "from": "Вакансия",
+              "to": "Вакансия"
+            },
+            {
+              "from": "Имя",
+              "to": "Тема"
+            }
+          ],
+          "parent": "queue"
+        }
+      ]
+    },
+    {
+      "id": "hiring-analytics",
+      "title": "Аналитика подбора",
+      "kind": "dashboard",
+      "entity": "Кандидаты",
+      "roles": [
+        "Рекрутер",
+        "Руководитель подбора"
+      ],
+      "params": [
+        {
+          "key": "period",
+          "label": "Месяц",
+          "value": ""
+        }
+      ],
+      "sources": [
+        {
+          "name": "main",
+          "kind": "bo",
+          "entity": "Кандидаты",
+          "filters": [
+            {
+              "field": "Дата отклика",
+              "op": "month",
+              "param": "period"
+            }
+          ]
+        },
+        {
+          "name": "openJobs",
+          "kind": "bo",
+          "entity": "Вакансии",
+          "filters": [
+            {
+              "field": "Статус",
+              "op": "equals",
+              "value": "Открыта"
+            }
+          ]
+        },
+        {
+          "name": "meetings",
+          "kind": "bo",
+          "entity": "Собеседования",
+          "filters": [
+            {
+              "field": "Начало",
+              "op": "month",
+              "param": "period"
+            }
+          ]
+        }
+      ],
+      "components": [
+        {
+          "id": "metrics",
+          "type": "Grid",
+          "title": "Показатели подбора"
+        },
+        {
+          "id": "open",
+          "type": "KPI",
+          "title": "Открыто вакансий сейчас",
+          "source": "openJobs",
+          "report": "Вакансии по подразделениям",
+          "parent": "metrics"
+        },
+        {
+          "id": "responses",
+          "type": "KPI",
+          "title": "Отклики за период",
+          "source": "main",
+          "parent": "metrics"
+        },
+        {
+          "id": "interviews",
+          "type": "KPI",
+          "title": "Собеседования за период",
+          "source": "meetings",
+          "parent": "metrics"
+        },
+        {
+          "id": "channels",
+          "type": "Chart",
+          "title": "Откуда приходят кандидаты",
+          "source": "main",
+          "field": "Источник отклика"
+        },
+        {
+          "id": "drill",
+          "type": "Section",
+          "title": "Отклики, вошедшие в расчёт"
+        },
+        {
+          "id": "details",
+          "type": "Table",
+          "title": "Расшифровка откликов",
+          "source": "main",
+          "columns": [
+            "Имя",
+            "Дата отклика",
+            "Источник отклика",
+            "Вакансия"
+          ],
+          "parent": "drill"
+        },
+        {
+          "id": "csv",
+          "type": "Button",
+          "title": "Скачать отклики за период",
+          "source": "main",
+          "action": "export",
+          "parent": "drill"
+        }
+      ]
+    },
+    {
+      "id": "interview-schedule",
+      "title": "Расписание и итоги собеседований",
+      "entity": "Собеседования",
+      "roles": [
+        "Рекрутер"
+      ],
+      "params": [
+        {
+          "key": "period",
+          "label": "Месяц",
+          "value": ""
+        }
+      ],
+      "sources": [
+        {
+          "name": "main",
+          "kind": "bo",
+          "entity": "Собеседования",
+          "sort": "Начало",
+          "direction": "asc",
+          "filters": [
+            {
+              "field": "Начало",
+              "op": "month",
+              "param": "period"
+            }
+          ]
+        },
+        {
+          "name": "candidate",
+          "kind": "bo",
+          "entity": "Кандидаты",
+          "link": {
+            "source": "main",
+            "from": "Кандидат",
+            "to": "id"
+          }
+        },
+        {
+          "name": "vacancy",
+          "kind": "bo",
+          "entity": "Вакансии",
+          "link": {
+            "source": "main",
+            "from": "Вакансия",
+            "to": "id"
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "work",
+          "type": "Split",
+          "title": "Рабочее место интервью"
+        },
+        {
+          "id": "schedule",
+          "type": "Section",
+          "title": "Расписание за период",
+          "parent": "work"
+        },
+        {
+          "id": "meetings",
+          "type": "Table",
+          "title": "Встречи по времени",
+          "source": "main",
+          "columns": [
+            "Начало",
+            "Кандидат",
+            "Вакансия",
+            "Интервьюер",
+            "Итог"
+          ],
+          "parent": "schedule"
+        },
+        {
+          "id": "review",
+          "type": "Section",
+          "title": "Подготовка и итоги выбранной встречи",
+          "parent": "work"
+        },
+        {
+          "id": "candidate",
+          "type": "Detail",
+          "title": "Профиль кандидата",
+          "source": "candidate",
+          "columns": [
+            "Имя",
+            "Рекрутер",
+            "Заметка"
+          ],
+          "parent": "review"
+        },
+        {
+          "id": "vacancy",
+          "type": "Detail",
+          "title": "Вакансия",
+          "source": "vacancy",
+          "columns": [
+            "Название",
+            "Подразделение"
+          ],
+          "parent": "review"
+        },
+        {
+          "id": "result",
+          "type": "Select",
+          "title": "Итог встречи",
+          "field": "Итог",
+          "parent": "review"
+        },
+        {
+          "id": "feedback",
+          "type": "Input",
+          "title": "Обратная связь",
+          "field": "Обратная связь",
+          "parent": "review"
+        },
+        {
+          "id": "save",
+          "type": "Button",
+          "title": "Сохранить итог встречи",
+          "action": "save",
+          "parent": "review"
+        }
+      ]
+    }
+  ]
+}

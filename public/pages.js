@@ -77,9 +77,10 @@ const Pages = (() => {
   }
   function defaults(model) {return Array.isArray(model.workflows)?[]:[makeMaintenancePage(model),...legacyPages(model)].filter(Boolean);}
   function list(model) {return model.pages??(Array.isArray(model.workflows)?[]:legacyPages(model));}
+  function destinations(model){return [...list(model),...(Array.isArray(model.navigation?.registers)?model.navigation.registers.filter(Boolean):[])];}
   function menu(model) {
     if(typeof ApplicationSettings!=='undefined'&&Array.isArray(model.pages))return ApplicationSettings.pages(model);
-    const pages=list(model),order=new Map((model.navigation?.order||[]).map((id,i)=>[id,i]));
+    const pages=destinations(model),order=new Map((model.navigation?.order||[]).map((id,i)=>[id,i]));
     return order.size?[...pages].sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity)):pages;
   }
   function classEnabled(model,cls,workOrders) {
@@ -203,17 +204,17 @@ const Pages = (() => {
       if(n.type==='File'&&def&&def.type!=='file')add(path+'field','Для вложения требуется поле типа «Файл»');
       if(n.type==='Repeater'&&def&&def.type!=='json')add(path+'field','Повторяемые строки требуют атрибута JSON');
       if(n.type==='Button'&&n.action==='dialog'&&!scopeEntries(page.root).some(e=>e.node.type==='Dialog'&&e.node.id===n.target))add(path+'target','Выберите диалог этой страницы');
-      if(n.type==='Button'&&n.thenAction==='navigate'&&!list(model).some(p=>p.id===n.thenTarget))add(path+'thenTarget','Выберите страницу для следующего шага');
+      if(n.type==='Button'&&n.thenAction==='navigate'&&!destinations(model).some(p=>p.id===n.thenTarget))add(path+'thenTarget','Выберите страницу для следующего шага');
       if(n.type==='Button'&&n.action==='task'){
         const task=TaskRunner.definitions(model).find(f=>f.id===n.target);
         if(!task||task.inputClass&&task.inputClass!==sources.get(actionSource)?.cls)add(path+'target','Выберите задачу для класса источника действия');
       }
-      if(n.type==='Report'&&sources.get(source)?.kind==='bo'&&n.report!=null&&n.report!==''&&PageSources.reportFor(model,{report:n.report})?.cls!==sources.get(source).cls)add(path+'report','Выберите отчёт класса источника');
+      if(['KPI','Report'].includes(n.type)&&sources.get(source)?.kind==='bo'&&n.report!=null&&n.report!==''&&PageSources.reportFor(model,{report:n.report})?.cls!==sources.get(source).cls)add(path+'report','Выберите отчёт класса источника');
       if(n.type==='Button'&&n.action==='transition'&&n.transitionId&&Array.isArray(model.workflows)){
         const flow=model.workflows.find(w=>w.classId===sources.get(actionSource)?.cls);
         if(!flow?.transitions.some(t=>t.id===n.transitionId))add(path+'transitionId','Выберите переход процесса класса источника');
       }
-      if(n.type==='Button'&&n.action==='navigate'&&!list(model).some(p=>p.id===n.target))add(path+'target','Выберите целевую страницу');
+      if(n.type==='Button'&&n.action==='navigate'&&!destinations(model).some(p=>p.id===n.target))add(path+'target','Выберите целевую страницу');
     }
     try{computedOrder(page.root);}catch(e){add('components/value',e.message);}
     return errors;
@@ -256,6 +257,7 @@ const Pages = (() => {
       },
       localFields(){return this.n.type==='AutoForm'?this.ctx.cls.attrs.filter(a=>a.visible!==false||this.ctx.fieldModes[a.field]?.required):this.ctx.cls.attrs.filter(a=>a.field===this.n.field);},
       kpi(){
+        if(this.n.report!=null&&this.n.report!=='')return this.ctx.report(this.n.report)?.total??'—';
         if(this.n.valueExpr){try{return Rules.evaluate(this.n.valueExpr,this.ctx.ruleContext)??'—';}catch{return '—';}}
         return this.n.field?(this.ctx.form[this.n.field]??'—'):this.ctx.rows.length;
       },
@@ -676,7 +678,7 @@ const Pages = (() => {
     },
     template:`<div class="pv-stage" tabindex="-1" :class="['density-'+page.density,'accent-'+page.accent]" :style="{'--pv-radius':page.radius+'px'}">
       <p v-if="!accessible" class="pv-muted">Страница недоступна для роли «{{role}}».</p><template v-else>
-      <details v-if="!design&&parameterFields.length" class="pv-parameters"><summary>Параметры</summary><div class="pv-fields"><label v-for="f in parameterFields" :key="f.key">{{page.paramLabels?.[f.key]||f.key}}<input v-if="f.type==='boolean'" type="checkbox" :checked="parameters[f.key]" @change="setParameter(f,$event)"><input v-else :type="f.type==='number'?'number':'text'" :value="parameters[f.key]" @input="setParameter(f,$event)"></label><button type="button" class="plain" :disabled="!Object.keys(parameterValues).length" @click="resetParameters">Сбросить параметры</button></div></details>
+      <details v-if="!design&&parameterFields.length" class="pv-parameters"><summary>Параметры</summary><div class="pv-fields"><label v-for="f in parameterFields" :key="f.key">{{page.paramLabels?.[f.key]||f.key}}<input v-if="f.type==='boolean'" type="checkbox" :checked="parameters[f.key]" @change="setParameter(f,$event)"><input v-else :type="page.paramInputs?.[f.key]==='month'?'month':f.type==='number'?'number':'text'" :value="parameters[f.key]" @input="setParameter(f,$event)"></label><button type="button" class="plain" :disabled="!Object.keys(parameterValues).length" @click="resetParameters">Сбросить параметры</button></div></details>
       <label v-if="['card','wizard'].includes(page.kind)&&!design&&main" class="pv-record">Объект<select :value="main.record?.id||''" @change="select('main',$event.target.value)"><option v-if="main.perms.create" value="">Новый объект</option><option v-for="r in main.rows" :key="r.id" :value="r.id">{{r.id}}</option></select></label>
       <view-node :n="page.root" :scope="scope"/>
       <div v-if="pending" class="pv-feedback"><b>Подтвердите действие «{{pending.title}}».</b><button class="plain" @click="pending=null">Отмена</button><button class="primary" @click="fire(pending,true)">Подтвердить</button></div>
@@ -689,12 +691,18 @@ const Pages = (() => {
   const Studio={
     components:{PageStage:Stage},props:['model','rows','editable','role','log','transitionReason','featureEnabled'],emits:['action'],
     data(){return {
-      id:'',picked:'',mode:'Редактор',library:'Структура',compactPane:'canvas',group:'Компоновка',paletteQuery:'',
+      id:'',picked:'',previewRegistry:'',mode:'Редактор',library:'Структура',compactPane:'canvas',group:'Компоновка',paletteQuery:'',
       template:'list',newName:'',newClass:'',adding:false,showIssues:false,drag:null,
       undoStack:[],redoStack:[],testRole:this.role,sourceDraft:null,originalAlias:'',sourceError:'',
       paramKey:'',paramValue:'',paramType:'string',paramError:''
     };},
     computed:{
+      destinations(){return destinations(this.model);},
+      previewPage(){
+        const route=this.model.navigation?.registers?.find(r=>r.id===this.previewRegistry);
+        const cls=route&&this.model.classes.find(c=>c.id===route.cls);
+        return cls?{...makePage(route.id,'list',route.title,cls),roles:route.roles}:this.page;
+      },
       pages(){return list(this.model);},
       page(){return this.pages.find(p=>p.id===this.id)||this.pages.find(p=>p.id===(this.model.navigation?.home||(!Array.isArray(this.model.workflows)&&'maintenance-desk')))||this.pages[0];},
       tree(){return this.page?scopeEntries(this.page.root):[];},
@@ -738,7 +746,12 @@ const Pages = (() => {
       useOptions(){return ['Select','Lookup'].includes(this.n?.type);}
     },
     methods:{
-      selectPage(id){this.id=id;this.picked='';this.compactPane='canvas';this.showIssues=false;this.adding=false;this.closeSource();this.paramError='';},
+      previewTarget(id){
+        const route=this.model.navigation?.registers?.find(r=>r.id===id);
+        if(route){this.previewRegistry=id;return;}
+        this.selectPage(id);
+      },
+      selectPage(id){this.previewRegistry='';this.id=id;this.picked='';this.compactPane='canvas';this.showIssues=false;this.adding=false;this.closeSource();this.paramError='';},
       selectNode(id){this.picked=id;this.closeSource();this.openInspector();},
       openInspector(){
         const switcher=this.$refs?.paneSwitcher;
@@ -1034,7 +1047,7 @@ const Pages = (() => {
         this.mutate(p=>{p.params={...p.params,[key]:value};});this.paramKey='';this.paramValue='';this.paramType='string';this.paramError='';
       },
       editParam(key,val){this.paramKey=key;this.paramValue=String(val);this.paramType=typeof val;},
-      removeParam(key){this.mutate(p=>{const params={...p.params};delete params[key];p.params=params;if(p.paramLabels)delete p.paramLabels[key];});},
+      removeParam(key){this.mutate(p=>{const params={...p.params};delete params[key];p.params=params;if(p.paramLabels)delete p.paramLabels[key];if(p.paramInputs)delete p.paramInputs[key];});},
       isInput:input
     },
     template:`<section class="page-workshop" @keydown="shortcuts">
@@ -1070,7 +1083,7 @@ const Pages = (() => {
       </div>
       <div v-else-if="mode==='Предпросмотр'" class="pw-preview">
         <label>Просмотр от роли<select v-model="testRole"><option v-for="r in roles">{{r}}</option></select></label>
-        <page-stage :feature-enabled="featureEnabled" :key="page.id" :model="model" :page="page" :transition-reason="transitionReason" :rows="rows" :log="log" :role="testRole" :preview="true" @navigate="selectPage"/>
+        <button v-if="previewRegistry" type="button" class="plain" @click="previewRegistry=''">Вернуться к странице</button><page-stage :feature-enabled="featureEnabled" :key="previewPage.id" :model="model" :page="previewPage" :transition-reason="transitionReason" :rows="rows" :log="log" :role="testRole" :preview="true" @navigate="previewTarget"/>
       </div>
       <div v-else class="pw-workarea" :data-pane="compactPane">
         <nav ref="paneSwitcher" class="pw-pane-switch" aria-label="Рабочая панель">
@@ -1141,7 +1154,7 @@ const Pages = (() => {
                 <template v-if="n.optionsSource"><label>Значение варианта<select data-prop="optionValueField" :value="n.optionValueField||'id'" @change="property('optionValueField',$event.target.value)"><option v-for="f in optionFields" :value="f.field">{{f.label}} · {{f.field}}</option></select></label><label>Подпись варианта<select data-prop="optionLabelField" :value="n.optionLabelField||'id'" @change="property('optionLabelField',$event.target.value)"><option v-for="f in optionFields" :value="f.field">{{f.label}} · {{f.field}}</option></select></label></template>
                 <label data-prop="optionsExpr" v-else>Варианты из выражения · CEL<cel-field :model-value="n.optionsExpr||''" :paths="expressionPaths" placeholder="['А', 'Б']" @change="property('optionsExpr',$event)"></cel-field></label>
               </template>
-              <label v-if="n.type==='Report'&&currentSource?.kind==='bo'">Отчёт<select :value="reportKey(n.report)??''" @change="property('report',reportRef($event.target.value))"><option value="">Первый для класса</option><option v-for="r in reports.filter(r=>r.report.cls===currentSource.cls)" :value="r.key">{{r.report.name}}</option></select></label>
+              <label v-if="['KPI','Report'].includes(n.type)&&currentSource?.kind==='bo'">Отчёт<select :value="reportKey(n.report)??''" @change="property('report',reportRef($event.target.value))"><option value="">Первый для класса</option><option v-for="r in reports.filter(r=>r.report.cls===currentSource.cls)" :value="r.key">{{r.report.name}}</option></select></label>
             </section>
             <section v-if="n.type==='Button'" class="pw-section"><h4><ic n="Play"/> Действие</h4><label>Вид кнопки<select data-prop="variant" :value="n.variant||'accent'" @change="property('variant',$event.target.value)"><option value="accent">Акцентная</option><option value="plain">Обычная</option></select></label><label>По нажатию<select :value="n.action" @change="bindAction($event.target.value)"><option v-for="(name,id) in actions" :value="id">{{name}}</option></select></label>
               <label>Источник действия<select data-prop="actionSource" :value="n.actionSource||''" @change="property('actionSource',$event.target.value)"><option value="">Источник компонента</option><option v-for="s in sources" :value="s.name">ds.{{s.name}} · {{sourceTitle(s)}}</option></select></label>
@@ -1155,11 +1168,11 @@ const Pages = (() => {
               <label v-if="n.action==='task'">Запускаемая задача<select data-prop="target" :value="n.target||''" @change="property('target',$event.target.value)"><option value="">Выберите задачу</option><option v-for="t in actionTasks" :value="t.id">{{t.name||t.title||t.id}}</option></select></label>
               <label v-if="n.action==='dialog'">Открываемый диалог<select data-prop="target" :value="n.target||''" @change="property('target',$event.target.value)"><option value="">Выберите диалог страницы</option><option v-for="e in tree.filter(e=>e.node.type==='Dialog')" :key="e.node.id" :value="e.node.id">{{e.node.title||names.Dialog}}</option></select></label>
               <small v-if="n.action==='dialog'&&!tree.some(e=>e.node.type==='Dialog')">Добавьте диалог из группы «Действия» в палитре.</small>
-              <label v-if="n.action==='navigate'">Целевая страница<select data-prop="target" :value="n.target||''" @change="property('target',$event.target.value)"><option value="">Выберите страницу</option><option v-for="p in pages" :value="p.id">{{p.title}}</option></select></label>
+              <label v-if="n.action==='navigate'">Целевая страница<select data-prop="target" :value="n.target||''" @change="property('target',$event.target.value)"><option value="">Выберите страницу</option><option v-for="p in destinations" :value="p.id">{{p.title}}</option></select></label>
               <label class="check"><input type="checkbox" :checked="n.confirm" @change="property('confirm',$event.target.checked)">Запросить подтверждение</label>
               <template v-if="['save','task'].includes(n.action)"><label>После выполнения<select :value="n.thenAction||''" @change="property('thenAction',$event.target.value)"><option value="">Завершить</option><option value="toast">Показать уведомление</option><option value="navigate">Перейти на страницу</option></select></label>
               <label v-if="n.thenAction==='toast'">Текст уведомления<input :value="n.thenMessage||''" @change="property('thenMessage',$event.target.value)"></label>
-              <label v-if="n.thenAction==='navigate'">Страница после выполнения<select data-prop="thenTarget" :value="n.thenTarget||''" @change="property('thenTarget',$event.target.value)"><option value="">Выберите страницу</option><option v-for="p in pages" :value="p.id">{{p.title}}</option></select></label></template>
+              <label v-if="n.thenAction==='navigate'">Страница после выполнения<select data-prop="thenTarget" :value="n.thenTarget||''" @change="property('thenTarget',$event.target.value)"><option value="">Выберите страницу</option><option v-for="p in destinations" :value="p.id">{{p.title}}</option></select></label></template>
             </section>
             <label v-if="['Dialog','Toast'].includes(n.type)">Сообщение<input :value="n.body||''" @change="property('body',$event.target.value)"></label>
             <details class="pw-section"><summary>Выражения · CEL</summary><label data-prop="titleExpr">Подпись из данных<cel-field :model-value="n.titleExpr||''" :paths="expressionPaths" placeholder="ds.main.name" @change="property('titleExpr',$event)"></cel-field></label><label :data-prop="k" v-for="[k,title] in [['visibleIf','Показывать, когда'],['enabledIf','Доступно, когда'],['requiredIf','Обязательно, когда']]">{{title}}<cel-field :model-value="n[k]||''" :paths="expressionPaths" placeholder="true" spellcheck="false" @change="property(k,$event)"></cel-field></label><label v-if="isInput(n.type)" class="check"><input type="checkbox" :checked="n.clearWhenHidden" @change="property('clearWhenHidden',$event.target.checked)">Очищать при скрытии</label></details>
@@ -1177,8 +1190,9 @@ const Pages = (() => {
       pages(){return menu(this.model).filter(p=>(!p.roles?.length||p.roles.includes(this.role))&&this.model.classes.find(c=>c.id===p.cls)?.perms[this.role]?.read&&classEnabled(this.model,{id:p.cls},this.featureEnabled?.('workOrders',this.role)!==false));},
       page(){return this.pages.find(p=>p.id===(this.pageId||this.id))||this.pages.find(p=>p.id===this.model.navigation?.home)||this.pages[0];}
     },
+    watch:{page:{immediate:true,handler(p){if(p?.kind==='registry')this.$emit('select-page',p.id);}}},
     methods:{choose(id){this.id=id;this.$emit('select-page',id)}},
-    template:`<section class="pw-runtime"><template v-if="page"><div v-if="model.navigation?.mode!=='pages'" class="pw-top"><label>Страница приложения<select :value="page.id" @change="choose($event.target.value)"><option v-for="p in pages" :value="p.id">{{p.title}}</option></select></label><code>{{page.route}}</code></div><page-stage :feature-enabled="featureEnabled" :key="page.id" :model="model" :page="page" :transition-reason="transitionReason" :rows="rows" :role="role" :log="log" @navigate="choose" @action="$emit('action',$event)"/></template><p v-else class="pv-muted">Для текущей роли нет доступных страниц.</p></section>`
+    template:`<section class="pw-runtime"><template v-if="page&&page.kind!=='registry'"><div v-if="model.navigation?.mode!=='pages'" class="pw-top"><label>Страница приложения<select :value="page.id" @change="choose($event.target.value)"><option v-for="p in pages" :value="p.id">{{p.title}}</option></select></label><code>{{page.route}}</code></div><page-stage :feature-enabled="featureEnabled" :key="page.id" :model="model" :page="page" :transition-reason="transitionReason" :rows="rows" :role="role" :log="log" @navigate="choose" @action="$emit('action',$event)"/></template><p v-else class="pv-muted">Для текущей роли нет доступных страниц.</p></section>`
   };
-  return {Studio,Runtime,validate,list,menu,defaults,addClassPages};
+  return {Studio,Runtime,validate,inspectPage,list,destinations,menu,defaults,addClassPages};
 })();

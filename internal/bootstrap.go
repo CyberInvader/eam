@@ -44,7 +44,11 @@ func BuildHandler(cfg config.AppConfig, client *http.Client) (http.Handler, erro
 		return nil, err
 	}
 	authAPI := auth.New(mux, access, login.NewLoginUseCase(access, time.Now), string(loginHTML), strings.HasPrefix(cfg.PublicOrigin, "https://"))
-	assist.New(mux, chat.NewStreamUseCase(ai.New(client, cfg.APIKey, cfg.Model, string(guide), schema)))
+	gateway, err := ai.New(client, cfg.APIKey, cfg.Model, string(guide), schema)
+	if err != nil {
+		return nil, err
+	}
+	assist.New(mux, chat.NewStreamUseCase(gateway))
 	files := http.FileServerFS(web.Files)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") {

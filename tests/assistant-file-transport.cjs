@@ -17,7 +17,7 @@ for(const file of ['assistant-contract','assistant-tools','assistant-connection'
 const link=vm.runInContext('StudioAssistantLink',web);
 (async()=>{
   const {app}=boot();app.switchProject('airport');
-  const input={projectId:app.ctx.id,appName:app.ctx.app,model:app.p.draft,prompt:'Создай ТОиР',requirements:'Диспетчер регистрирует заявку на ремонт.'};
+  const input={projectId:app.ctx.id,appName:app.ctx.app,model:app.p.draft,prompt:'Реализуй ТЗ',requirements:'Метролог регистрирует измерения.'};
   const queued=link.portableRequest(input);
   const request=JSON.parse(await downloaded.text());
   assert.equal(request.format,'eam-studio-agent-request/v1');
@@ -26,9 +26,9 @@ const link=vm.runInContext('StudioAssistantLink',web);
   assert.equal(request.requirements,input.requirements);assert.equal(request.prompt,input.prompt);assert.equal(queued.id,request.id);
   assert.equal(link.portableList(queued.projectId)[0].id,queued.id);
   assert(!('rows' in request.metadata));assert(!('data' in request));
-  const answer={...request.responseEnvelope,summary:'Добавлены оборудование и заявки',specification:{mode:'create',preset:'maintenance',appName:'ТОиР завода'}};
+  const answer={...request.responseEnvelope,summary:'Добавлен журнал замеров',specification:{mode:'create',entities:[{name:'Журнал замеров',fields:[{name:'Значение',type:'decimal'}]}]}};
   const text=JSON.stringify(answer),full=link.portableResponse(input.projectId,text,input.model);
-  assert.equal(full.source,'file');assert.equal(full.response.specification.preset,'maintenance');
+  assert.equal(full.source,'file');assert.equal(full.response.specification.entities[0].name,'Журнал замеров');assert(!Object.hasOwn(request.schema.properties,'preset'));
   assert.equal(full.request.prompt,input.prompt);assert.equal(full.request.revision,request.revision);
   const proposal=app.makeAssistantPlan({contextId:input.projectId,model:input.model,appName:input.appName,prompt:full.request.prompt,requirements:full.request.requirements},full.response.specification);
   assert(proposal.operations.length>0);assert(proposal.diff.length>0);assert.equal(link.portableResponse(input.projectId,'```json\n'+text+'\n```',input.model).id,queued.id);

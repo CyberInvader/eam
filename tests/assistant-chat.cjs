@@ -33,7 +33,7 @@ function open(id,plan,applyPlan) {
     warnings:[],operations:[{tool:'create_class',label:'Оборудование',args:{}}]};};
   const apply=p=>{applied.push(p.id);return {projectId:p.contextId,appName:p.appName};};
   const ui=open('airport',plan,apply);
-  ui.preset('demo');await ui.readFiles([file('ТЗ.md','Класс: Насос')]);await ui.send();
+  ui.suggestEntity();assert.match(ui.thread.draft,/объект/);ui.thread.draft='Создай ТОиР.';await ui.readFiles([file('ТЗ.md','Класс: Насос')]);await ui.send();
   assert.equal(received[0].requirements,'Класс: Насос');assert.equal(received[0].attachments[0].name,'ТЗ.md');
   assert.equal(ui.latestPlan.state,'pending');assert.deepEqual(applied,[]);
   ui.thread.draft='Добавь дату';await ui.send();

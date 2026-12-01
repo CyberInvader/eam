@@ -34,7 +34,8 @@ assert.equal(stage.entries.find(e=>e.node.id==='accept').node.transitionId,'acce
 assert.equal(stage.frames.main.choices[0].reason,'Поставки · заполните поля: Номер документа.');
 const before=JSON.stringify(model);
 function reject(parts,pattern){assert.throws(()=>plan(parts),pattern);assert.equal(JSON.stringify(app.p.draft),before);}
-reject({screens:[{...screen,id:'clone',title:'Реестр поставок',sources:[],components:[{id:'register',type:'Table',title:'Все поставки'}]}]},/штатный реестр/);
+const clone={id:'clone',title:'Реестр поставок',entity:screen.entity,roles:[actor],components:[{id:'register',type:'Table',title:'Все поставки'}]};
+const covered=plan({screens:[clone]});assert.equal(covered.kind,'answer');assert.match(covered.text,/штатном реестре/);assert.equal(JSON.stringify(app.p.draft),before);
 reject({screens:[{...screen,sources:[{...source,link:{...source.link,source:'unknown'}}]}]},/Нет источника/);
 reject({screens:[{...screen,components:[{id:'steps',type:'Tabs',title:'Цикл',parent:'inspect'}]}]},/Цикл/);
 reject({screens:[{...screen,roles:['Несуществующая роль']}]},/требуется чтение/);
@@ -47,4 +48,11 @@ app.applyAssistant(plan({screens:[reorder]}));
 assert.deepEqual(Array.from(app.p.draft.pages[0].root.children[0].children,c=>c.id),['complete','inspect']);
 assert.throws(()=>plan({screens:[reorder]}),e=>e.code==='studio_no_changes');
 assert.throws(()=>plan({screens:[{...reorder,components:[{...reorder.components[0],before:'complete'}]}]}),/Цикл/);
+const routed=plan({screens:[{...screen,components:[{id:'register-link',type:'Button',title:'Все поставки',action:'navigate',target:clone.id}]},{...clone,home:true}]});
+assert.equal(routed.operations.filter(op=>op.tool==='link_registry').length,1);
+app.applyAssistant(routed);assert.equal(app.p.draft.pages.length,1);
+assert.equal(app.p.draft.navigation.home,clone.id);assert.equal(app.p.draft.navigation.registers[0].cls,supply.id);
+assert.equal(app.definitionIssues(app.p.draft).length,0);
+app.openAssistantRuntime({projectId:app.ctx.id});app.roleChange(actor);app.openRuntimeHome();
+assert.equal(app.runtimePageId,clone.id);assert.equal(app.runtimePages,false);assert.equal(app.classId,supply.id);
 console.log('PASS: warehouse receiving wizard, selected line, workflow guard, repeat plan, invalid bindings, cycles, roles and duplicate register.');

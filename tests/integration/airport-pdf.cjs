@@ -25,7 +25,8 @@ async function main(){
       assert.equal(url,'/api/assistant/chat');
       const input = JSON.parse(options.body);
       requests.push(input);
-      const frame = {type:'done',projectId:input.projectId,revision:input.revision,specification:response};
+      const output=typeof response==='function'?response(input):{specification:response};
+      const frame = {type:'done',projectId:input.projectId,revision:input.revision,...output};
       return new Response(JSON.stringify(frame)+'\n');
     }
   });
@@ -193,6 +194,56 @@ async function main(){
   assert.equal(update.state,'applied',update.error);
   assert.equal(app.p.draft.pages.length,6);
   assert.equal(JSON.stringify(app.p.draft.pages[0].root.children.slice(0,-1)),priorChildren);
-  console.log('PASS: PDF → role-specific Studio screens → Runtime selection, contextual action, report and workflow; chat clarification retains requirements and incrementally updates the same screen.');
+  // Replay the reported conversation in a fresh project. First a prose discussion, then one word to build.
+  app.open('newapp',{app:'Активы терминала',workspace:app.ctx.workspace,tenant:app.ctx.tenant,template:'blank'});
+  app.createContext();app.go('assistant');
+  const chat2=editor('studio-assistant',{projectId:app.ctx.id,appName:app.ctx.app,providerLabel:'OpenAI · онлайн',
+    plan:app.planAssistant,applyPlan:app.applyAssistant,$refs:{},$nextTick:fn=>Promise.resolve().then(fn)});
+  chat2.thread.draft='Опиши план по исходному ТЗ.';
+  await chat2.readFiles([new File([fs.readFileSync(pdf)],'Активы терминала.pdf')]);
+  const outline='Паспорта активов, план ТО, сменный журнал, заявки и наряды, контроль точности весов и отчёт об исправности. Диспетчер утверждает и назначает.';
+  response=()=>({text:outline});
+  await chat2.send();
+  assert.equal(requests.at(-1).requireProposal,false);
+  assert.equal(chat2.thread.messages.at(-1).text,outline);
+  const supplied=requests.at(-1).requirements;
+  const beforeBuild=requests.length;
+  const custom=structuredClone(fixture);
+  const calScreen=custom.screens.find(s=>s.id==='scale-control');
+  calScreen.kind='list';
+  calScreen.sources=[];
+  calScreen.components=[{id:'scale-log',type:'Table',title:'Контроль точности весов',columns:['Дата','Весы','Показание','Заключение','Следующий контроль']}];
+  response=input=>({specification:input.feedback?custom:{mode:'extend',preset:'maintenance'}});
+  chat2.thread.draft='Реализуй';
+  await chat2.send();
+  assert.equal(requests.length,beforeBuild+2);
+  for(const transmitted of requests.slice(beforeBuild)){
+    assert.equal(transmitted.requireProposal,true);
+    assert.equal(transmitted.requirements,supplied);
+    assert(transmitted.prompt.includes(outline));
+    assert(transmitted.prompt.includes('Реализуй'));
+    assert.equal(transmitted.projectId,app.ctx.id);
+  }
+  assert(requests.at(-1).feedback.includes('без preset'));
+  const compiled=chat2.latestPlan;
+  assert(compiled,chat2.thread.messages.at(-1).text);
+  assert(compiled.proposal.notes.some(n=>n.includes('Контроль точности весов')));
+  assert(!compiled.proposal.operations.some(o=>/repair|preset/.test(o.tool)));
+  assert.equal(app.p.draft.classes.length,0);
+  await chat2.apply(compiled);
+  assert.equal(compiled.state,'applied',compiled.error);
+  const draft=app.p.draft;
+  assert.equal(draft.classes.length,7);
+  assert.equal(draft.pages.length,5);
+  assert(!draft.workflows.flatMap(w=>w.transitions).some(t=>t.approver));
+  app.openAssistantRuntime(compiled.result);app.roleChange('Механик');
+  const weights=cls('Контроль точности'), scaleClass=cls('Активы терминала');
+  load(scaleClass,data.Equipment,{Наименование:'name',Категория:'category'});
+  load(weights,data.Calibration,{Весы:'equipment_id',Показание:'measured_kg'});
+  app.chooseClass(weights.id);app.showRecord(app.filtered.find(r=>r.id==='CAL-002'));
+  assert.equal(app.record.data[attr(weights,'Показание')],10.15);
+  app.openLinkedRecord(weights,attr(weights,'Весы'),app.record.data[attr(weights,'Весы')]);
+  assert.equal(app.c.id,scaleClass.id);assert.equal(app.record.id,'SCALE-02');
+  console.log('PASS: PDF → role-specific Studio screens → Runtime selection, contextual action, report and workflow; chat clarification retains requirements and incrementally updates the same screen. Reported conversation: attached PDF → prose → Реализуй → invalid preset corrected → native scales registry opens SCALE-02.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

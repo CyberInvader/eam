@@ -45,7 +45,7 @@ const StudioAssistantChat = (() => {
       canSend(){return !this.busy&&(!!this.thread.draft.trim()||this.thread.files.length>0);},
       latestPlan(){return [...this.thread.messages].reverse().find(m=>m.proposal&&m.state==='pending');},
       accepted(){return StudioAssistantFiles.accepted;},
-      demoPrompt(){return StudioAssistantTools.demoPrompt;}
+
     },
     beforeUnmount(){
       this.live=false;this.requestToken++;this.aborter?.abort();this.persist();
@@ -77,8 +77,8 @@ const StudioAssistantChat = (() => {
         if(empty){this.showThread(empty.id);return;}
         const next=newThread();this.store.threads.unshift(next);this.showThread(next.id);
       },
-      preset(which){
-        this.thread.draft=which==='demo'?this.demoPrompt:'Добавь объект «Измерительный прибор» с полями «Инвентарный номер» и «Дата поверки».';
+      suggestEntity(){
+        this.thread.draft='Добавь объект «Измерительный прибор» с полями «Инвентарный номер» и «Дата поверки».';
         this.error='';this.touch();this.focusEditor();
       },
       handleEnter(e){
@@ -117,25 +117,44 @@ const StudioAssistantChat = (() => {
       },
       async send(){
         if(!this.canSend)return;
-        const thread=this.thread, files=thread.files.slice(), answer=thread.draft.trim()||'Составь план приложения по приложенному техническому заданию.';
+        const thread=this.thread, files=thread.files.slice(), answer=thread.draft.trim()||'Реализуй приложение по приложенному техническому заданию в черновике Studio.';
         const prior=this.latestPlan;
         const last=thread.messages.at(-1);
         // A failed request can be retried or clarified with its original requirements intact.
         const followup=['error','clarification'].includes(last?.state)&&last.request?.projectId===this.projectId;
-        const previous=(followup?last.request:null)||prior?.request;
+        const acknowledgment=/^(?:ок(?:ей)?|ok(?:ay)?|хорошо|согласен|отлично|да)[.! ]*$/iu.test(answer);
+        const ready=prior&&(last===prior||last?.acknowledged==='pending');
+        const stopped=last?.diagnostics?.length||last?.acknowledged==='error';
+        if(!files.length&&acknowledgment&&(ready||stopped)){
+          const record=ready?prior:last;
+          const text=ready?'Предложение готово. Нажмите «Применить в dev» под планом, чтобы открыть результат в проекте.'
+            :'Проверка завершилась без изменений. Команда «Повтори сборку» запустит новую попытку по сохранённым требованиям.';
+          thread.messages.push(this.message('user',answer),this.message('assistant',text,{request:record.request,acknowledged:ready?'pending':'error'}));
+          thread.draft='';this.touch();this.scrollEnd();return;
+        }
         const boundary=thread.messages.findLastIndex(m=>['applied','cancelled'].includes(m.state));
-        const carried=this.providerLabel==='OpenAI · онлайн'
-          ?thread.messages.slice(boundary+1).filter(m=>m.role==='user').flatMap(m=>m.files||[])
-          :[];
+        const active=thread.messages.slice(boundary+1);
+        const continuation=/^(?:(?:ок(?:ей)?|хорошо|согласен|отлично|да)[.!]?|(?:да[, ]+)?(?:реализуй|собери|выполни|приступай|продолжай|сделай|давай)(?:\s+(?:это|по (?:плану|тз)|реализацию|к реализации))?[.!]?)$/iu.test(answer);
+        const lastUser=active.findLast(m=>m.role==='user');
+        const agreesToBuild=/^(?:да[, ]+)?(?:со всем согласен[, ]+)?(?:реализуй|собери|выполни|сделай)\s+(?:без\s+(?:во+про+сов|уточнений)|по (?:плану|тз))/iu.test(answer);
+        const discussed=(continuation||agreesToBuild) && last?.role==='assistant' && !last.proposal && !followup && lastUser;
+        const extension=!files.length&&/^(?:также|ещ[её]|дополни|добавь к плану|экран управления|аналитик[ау])(?:\s|$)/iu.test(answer);
+        const previous=(followup||last?.acknowledged==='error'?last.request:null)||prior?.request||(extension&&last?.role==='assistant'&&last.request)||(discussed && (last.request||{prompt:lastUser.text,files:lastUser.files}));
+        // A fresh requirements file starts its own brief. Within a follow-up keep the complete request.
+        const carried=files.length?[]:(active.at(-1)?.request?.files||active.findLast(m=>m.role==='user'&&m.files?.length)?.files||[]);
         const inputs=mergeFiles(mergeFiles(carried,previous?.files||[]),files);
         if(inputs.reduce((n,f)=>n+f.text.length,0)>100000){
           this.error='Объём требований превышает 100 000 символов. Начните отдельную беседу для нового раздела ТЗ.';return;
         }
         const question=last?.state==='clarification'?'\nВопрос помощника: '+last.text:'';
-        const prompt=previous?previous.prompt+question+'\nУточнение пользователя: '+answer:answer;
+        const discussion=discussed?'\nОбсуждение в чате (при расхождениях приоритет у исходного ТЗ): '+last.text.slice(0,10000):'';
+        const prompt=previous?previous.prompt+discussion+question+'\nУточнение пользователя: '+answer:answer;
         if(prompt.length>24000){this.error='Запрос с уточнениями превышает 24 000 символов. Разделите работу на несколько планов.';return;}
-        const request={prompt,files:inputs,projectId:this.projectId};
-        const history=thread.messages.slice(-16).map(m=>({role:m.role,text:m.text}));
+        const useDefaults=!!previous?.useDefaults||last?.state==='error'&&acknowledgment||
+          /(?:создай|сделай|построй|добавь)\s+(?:все\s+)?(?:необходимы?е|нужные|все)\s+(?:экраны|рабочие места)/iu.test(answer)||/(?:без\s+(?:дополнительных\s+)?(?:во+про+сов|уточнений)|на (?:тво[её]|сво[её]) усмотрение|сам (?:от себя|реши|выбери|добавь))/iu.test(answer);
+        const request={prompt,files:inputs,projectId:this.projectId,useDefaults};
+        const history=thread.messages.filter(m=>!['error','cancelled','replaced','archived'].includes(m.state)).slice(-16).map(m=>({
+          role:m.role,text:(m.proposal?(m.state==='applied'?'[Применено в dev] ':'[Предложение ожидает применения] '):'')+m.text}));
         if(!thread.messages.length)thread.title=this.shorten(answer);
         const user=this.message('user',answer,{files});
         thread.messages.push(user);thread.draft='';thread.files=[];this.chosenFile=null;
@@ -145,7 +164,7 @@ const StudioAssistantChat = (() => {
           const proposal=await this.plan({prompt,message:answer,requirements:inputs.map(f=>f.text).join('\n\n'),
             attachments:inputs,history,model:this.model,projectId:this.projectId,contextId:this.projectId,
             appName:this.appName,
-            previousProposal:prior?.proposal,signal:this.aborter.signal,onProgress:event=>{
+            useDefaults,requireProposal:followup||last?.acknowledged==='error'||!!discussed||undefined,previousProposal:prior?.proposal,signal:this.aborter.signal,onProgress:event=>{
               if(!this.live||this.requestToken!==token)return;
               if(event.type==='delta')this.streamText+=event.text;
               else{if(event.type==='reset')this.streamText='';this.streamPhase=event.text;}
@@ -153,17 +172,16 @@ const StudioAssistantChat = (() => {
             }});
           if(token!==this.requestToken||!this.live)return;
           if(proposal?.kind==='clarification'){
-            if(prior)prior.state='replaced';
             thread.messages.push(this.message('assistant',proposal.text,{state:'clarification',choices:proposal.choices,
               request,providerLabel:proposal.providerLabel||this.providerLabel}));
           }else if(proposal?.kind==='answer'){
-            thread.messages.push(this.message('assistant',String(proposal.text||'Уточните запрос.'),{providerLabel:proposal.providerLabel||this.providerLabel}));
+            thread.messages.push(this.message('assistant',String(proposal.text||'Уточните запрос.'),{request,providerLabel:proposal.providerLabel||this.providerLabel}));
           }else{
             this.acceptProposal(proposal,request);
           }
         }catch(error){
           if(token!==this.requestToken||!this.live)return;
-          thread.messages.push(this.message('assistant',String(error?.message||'Не удалось подготовить план.'),{state:'error',request}));
+          thread.messages.push(this.message('assistant',String(error?.message||'Не удалось подготовить план.'),{state:'error',diagnostics:error?.diagnostics,request}));
         }finally{
           if(token===this.requestToken&&this.live){this.pending='';this.aborter=null;this.touch();this.scrollEnd();this.focusEditor();}
         }
@@ -192,9 +210,9 @@ const StudioAssistantChat = (() => {
         const request={projectId:this.projectId,prompt:proposal.prompt||proposal.summary||'',
           files:proposal.requirements?[{name:'Исходное ТЗ',text:proposal.requirements}]:[]};
         if(proposal.kind==='clarification'){
-          const prior=this.latestPlan;if(prior)prior.state='replaced';
           this.thread.messages.push(this.message('assistant',proposal.text,{state:'clarification',choices:proposal.choices,request,providerLabel:proposal.providerLabel}));
-        }else this.acceptProposal(proposal,request);
+        }else if(proposal.kind==='answer')this.thread.messages.push(this.message('assistant',proposal.text,{providerLabel:proposal.providerLabel}));
+        else this.acceptProposal(proposal,request);
         if(this.thread.messages.length===1)this.thread.title=this.shorten(proposal.appName||'План из ChatGPT');
         this.touch();this.scrollEnd();
       },
@@ -230,15 +248,15 @@ const StudioAssistantChat = (() => {
         <button v-for="t in store.threads" :key="t.id" :aria-current="t.id===store.active?'true':null" :disabled="busy" @click="showThread(t.id)"><span>{{t.title}}</span><small>{{formatDay(t.updated)}}</small></button>
       </div>
       <div class="ach-workspace">
-        <div class="ach-context"><span><ic n="FolderKanban"></ic>{{appName}}</span><span>Черновик <b>dev</b></span></div>
+        <div class="ach-context"><span><ic n="FolderKanban"></ic>{{appName}}</span><span>Черновик <b>dev</b> · {{model?.classes?.length?model.classes.length+' БО, '+(model.pages?.length||0)+' стр.':'0 бизнес-объектов'}}<template v-if="latestPlan"> · есть неприменённое предложение</template></span></div>
         <div ref="messages" class="ach-log" role="region" aria-label="Сообщения беседы" tabindex="0">
           <div v-if="!thread.messages.length" class="ach-welcome">
             <div class="ach-emblem" aria-hidden="true"><span><ic n="Sparkles"></ic></span></div>
             <h2>Что добавим в «{{appName}}»?</h2>
             <p>Опишите изменение или приложите техническое задание. План будет подготовлен для черновика этого проекта.</p>
             <div class="ach-starters">
-              <button type="button" @click="preset('demo')"><ic n="Wrench"></ic><span><b>Добавить ТОиР в проект</b><small>Оборудование, заявки и наряды</small></span><ic n="ArrowUpRight"></ic></button>
-              <button type="button" @click="preset('extend')"><ic n="Box"></ic><span><b>Дополнить модель</b><small>Добавить объект и поля</small></span><ic n="ArrowUpRight"></ic></button>
+              <button type="button" @click="$refs.fileInput.click()"><ic n="FileText"></ic><span><b>Собрать приложение по ТЗ</b><small>Прикрепить требования к проекту</small></span><ic n="ArrowUpRight"></ic></button>
+              <button type="button" @click="suggestEntity"><ic n="Box"></ic><span><b>Дополнить модель</b><small>Добавить объект и поля</small></span><ic n="ArrowUpRight"></ic></button>
             </div>
           </div>
           <article v-for="m in thread.messages" :key="m.id" :class="['ach-message','ach-'+m.role]">
@@ -246,6 +264,7 @@ const StudioAssistantChat = (() => {
               <b>{{m.role==='user'?'Вы':'Помощник Studio'}}</b><time :datetime="m.at">{{formatTime(m.at)}}</time></div>
             <div class="ach-message-body">
               <p v-if="m.text" class="ach-bubble">{{m.text}}</p>
+              <details v-if="m.diagnostics?.length" class="ach-oplist"><summary>Подробности проверки</summary><ul><li v-for="d in m.diagnostics" :key="d">{{d}}</li></ul></details>
               <div v-if="m.state==='clarification'&&m.id===thread.messages.at(-1)?.id&&m.choices?.length" class="ach-answer-choices"><button v-for="choice in m.choices" :key="choice" type="button" class="ach-utility" :disabled="busy" @click="answerChoice(choice)">{{choice}}</button></div>
               <div v-if="m.files?.length" class="ach-attachments"><button v-for="f in m.files" :key="f.name" type="button" :aria-label="'Посмотреть текст '+f.name" @click="previewFile(f)"><ic n="FileText"></ic>{{f.name}}</button></div>
               <div v-if="m.proposal" class="ach-plan">
@@ -259,6 +278,7 @@ const StudioAssistantChat = (() => {
                   <div class="ach-op-scroll"><details v-for="(change,i) in m.proposal.diff" :key="i" class="ach-op"><summary><i aria-hidden="true"></i><span>{{change.path}}</span><code>{{change.kind==='add'?'Добавлено':change.kind==='remove'?'Удалено':'Изменено'}}</code></summary>
                     <div v-if="change.kind!=='add'"><small>До</small><pre>{{argsText(change.before)}}</pre></div><div v-if="change.kind!=='remove'"><small>После</small><pre>{{argsText(change.after)}}</pre></div></details></div>
                 </details>
+                <ul v-if="m.proposal.notes?.length" class="ach-hint"><li v-for="note in m.proposal.notes" :key="note">{{note}}</li></ul>
                 <ul v-if="m.proposal.warnings?.length" class="ach-warnings"><li v-for="w in m.proposal.warnings" :key="w">{{w}}</li></ul>
                 <div v-if="m.state==='pending'" class="ach-plan-actions"><button type="button" class="sk-button" data-variant="primary" :disabled="!editable||busy" @click="apply(m)"><ic n="Check"></ic>{{pending==='apply'?'Применяем…':'Применить в dev'}}</button><button type="button" class="ach-utility" :disabled="busy" @click="discard(m)">Отклонить</button></div>
                 <p v-if="m.state==='pending'&&!editable" class="ach-hint">Для применения выберите окружение dev.</p>

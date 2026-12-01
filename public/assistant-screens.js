@@ -23,6 +23,12 @@ const StudioAssistantScreens = (() => {
     if (ref==='id') return ref;
     return resolve(PageSources.options(model,source),ref,'field','label','Источник '+source.name).field;
   }
+  function monthValue(value){
+    if(value==='')return '';
+    if(typeof value!=='string')return null;
+    const match=/^(\d{4})-(0?[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01])(?:T[0-9:.+Z-]+)?)?$/.exec(value.trim());
+    return match?match[1]+'-'+match[2].padStart(2,'0'):null;
+  }
   function filters(model,source,items,params) {
     return items.map(f=>{
       const key=field(model,source,f.field), input='form.'+key;
@@ -31,14 +37,17 @@ const StudioAssistantScreens = (() => {
         throw Error(source.name+' · проверьте значение фильтра '+f.field);
       if (unary) return (f.op==='empty'?'!':'')+'has('+input+')';
       if (f.param && !own(params,f.param)) throw Error('Нет параметра «'+f.param+'».');
-      const operand=f.param?'params.'+f.param:JSON.stringify(f.value);
+      let operand=f.param?'params.'+f.param:JSON.stringify(f.value);
       const sign={equals:'==',different:'!=',gte:'>=',lte:'<='}[f.op];
       let predicate=input+' '+sign+' '+operand;
       if(f.op==='month'){
         const col=PageSources.options(model,source).find(v=>v.field===key);
-        const month=f.param?params[f.param]:f.value;
-        if(col?.type!=='date'||!(f.param&&month==='') && (typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)))throw Error('Для фильтра месяца нужны дата и месяц в формате ГГГГ-ММ.');
-        predicate=input+' >= ('+operand+" + '-01') && "+input+' <= ('+operand+" + '-31')";
+        const month=monthValue(f.param?params[f.param]:f.value);
+        if(!['date','datetime'].includes(col?.type)||month===null||!f.param&&!month)
+          throw Error(source.name+' · фильтр месяца требует поле date/datetime и месяц ГГГГ-ММ (либо ссылку param на параметр периода).');
+        if(!f.param)operand=JSON.stringify(month);
+        predicate=input+' >= ('+operand+" + '-01') && "+input+' < ('+operand+" + '-32')";
+
       }
       return f.param && typeof params[f.param]==='string' ? '('+operand+" == '' || "+predicate+')' : '('+predicate+')';
     }).join(' && ');
@@ -67,7 +76,9 @@ const StudioAssistantScreens = (() => {
       if (s.fields) def.fields=s.fields.map(f=>field(model,def,f));
       if (s.sort) def.sort=field(model,def,s.sort);
       if (s.direction) def.direction=s.direction;
-      if (s.filters?.length) def.filter=filters(model,def,s.filters,page.params||{});
+      if (s.filters?.length){
+        def.filter=filters(model,def,s.filters,page.params||{});
+      }
       if (s.link) def.link={...s.link,from:field(model,lookup(s.link.source),s.link.from),to:field(model,def,s.link.to)};
     }
     const main=lookup('main');
@@ -84,15 +95,19 @@ const StudioAssistantScreens = (() => {
       if(node[key])throw Error(item.title+' · укажите один способ задания условия.');
       node[key]=filters(model,binding,[condition],page.params||{});
     }
-    if (ref) node.field=field(model,binding,ref);
-    if (node.report) {
-      if(node.type!=='Report'||binding.kind!=='bo') throw Error(item.title+' · выберите отчёт для виджета с источником бизнес-объектов.');
+    const inputs=['Input','Number','Checkbox','Text','Date','DateTime','Lookup','Select'];
+    const selectedField=ref||((inputs.includes(node.type)||['Chart','Tree','Kanban'].includes(node.type))&&columns?.length===1?columns[0]:null);
+    if (selectedField) node.field=field(model,binding,selectedField);
+    if(['KPI','Report'].includes(node.type)&&binding.kind==='report'){
+      const report=PageSources.reportFor(model,binding);
+      if(!report)throw Error(item.title+' · отсутствует отчёт источника '+source);
+      if(node.report&&![binding.name,report.name,report.id].includes(node.report))throw Error(item.title+' · указан другой отчёт, чем в источнике '+source);
+      node.report=report.name;
+    }else if(node.report){
+      if(!['KPI','Report'].includes(node.type)||binding.kind!=='bo')throw Error(item.title+' · поле report поддерживают Report и KPI.');
       node.report=resolve(model.reports,node.report,'id','name','Отчёт').name;
     }
-    if (columns) {
-      if (!['Table','Detail'].includes(node.type)) throw Error(item.title+' · колонки доступны таблице и свойствам записи.');
-      node.columns=columns.map(f=>field(model,binding,f));
-    }
+    if (columns&&['Table','Detail'].includes(node.type))node.columns=columns.map(f=>field(model,binding,f));
     if (optionsSource) {
       const options=page.sources.find(s=>s.name===optionsSource);
       if (!options || !['Lookup','Select'].includes(node.type)) throw Error(item.title+' · проверьте привязку вариантов.');
@@ -130,6 +145,23 @@ const StudioAssistantScreens = (() => {
       for(const child of n.children||[]) index(child,n.id);
     }
     index(page.root,null);
+    // Older generators placed actions on data widgets. Preserve the operation as an ordinary editable button.
+    const expanded=[];
+    const captions={detail:'Открыть карточку',edit:'Редактировать',create:'Создать запись',save:'Сохранить',export:'Скачать CSV',navigate:'Открыть страницу',transition:'Выполнить переход',task:'Запустить задачу'};
+    const reserved=new Set(items.map(n=>n.id));
+    for(const item of items){
+      if(item.type==='Button'||!item.action){expanded.push(item);continue;}
+      const {action,target,createEntity,seed,variant,...widget}=item;
+      let id=item.id+'-action';
+      if(id.length>64)id=item.id.slice(0,45)+'-'+StudioAssistantTools.revision(item.id)+'-act';
+      while(reserved.has(id)||(records.has(id)&&records.get(id).native.generatedFor!==item.id))id=id.slice(0,48)+'-'+StudioAssistantTools.revision(id);
+      reserved.add(id);
+      const button={id,type:'Button',title:captions[action],action,parent:item.parent??records.get(item.id)?.parent??page.root.id,generatedFor:item.id};
+      for(const [key,value] of Object.entries({target,createEntity,seed,variant,source:item.source,visibleIf:item.visibleIf,enabledIf:item.enabledIf,visibleWhen:item.visibleWhen,enabledWhen:item.enabledWhen}))
+        if(value!==undefined)button[key]=value;
+      expanded.push(widget,button);
+    }
+    items=expanded;
     for(const item of items) {
       if(item.id===page.root.id) throw Error('Корень страницы зарезервирован для компоновки.');
       const old=records.get(item.id);
@@ -174,12 +206,18 @@ const StudioAssistantScreens = (() => {
     if(visited.size!==records.size) throw Error('Цикл в компоновке страницы '+page.title);
     return root;
   }
-  function plan(model,spec,push) {
+  function itemsHaveConditions(items){
+    return items.some(n=>n.visibleIf||n.enabledIf||n.visibleWhen||n.enabledWhen);
+  }
+  function plan(model,spec,push,notes) {
     const screens=spec.screens||[];
     unique(screens,'id','Страницы');
+    const destinations=new Set(screens.flatMap(s=>(s.components||[]).filter(n=>n.action==='navigate').map(n=>n.target)));
     if(screens.filter(s=>s.home).length>1) throw Error('Выберите одну стартовую страницу.');
     for(const s of screens) {
       const cls=entity(model,s.entity), pages=Pages.list(model), old=pages.find(p=>p.id===s.id);
+      const route=model.navigation?.registers?.find(r=>r.id===s.id);
+      if(route && route.cls!==cls.id)throw Error('Маршрут '+s.id+' уже связан с другим классом.');
       if(!old&&pages.some(p=>p.title===s.title)) throw Error('Страница «'+s.title+'» уже есть. Используйте её id.');
       if(old&&old.cls!==cls.id) throw Error('Страница '+s.id+' уже связана с другим классом.');
       const page=old?EAM.copy(old):{id:s.id,cls:cls.id,kind:'custom',route:'/'+s.id,roles:[],density:'normal',radius:'4',accent:'teal',
@@ -197,6 +235,12 @@ const StudioAssistantScreens = (() => {
           page.params[p.key]=p.value??'';page.paramLabels[p.key]=p.label;
         }
       }
+      const conditions=[...(s.sources||[]).flatMap(src=>src.filters||[]),...(s.components||[]).flatMap(n=>[n.visibleWhen,n.enabledWhen])];
+      for(const condition of conditions){
+        if(condition?.op!=='month'||!condition.param||!own(page.params||{},condition.param))continue;
+        const month=monthValue(page.params[condition.param]);
+        if(month!==null){page.params[condition.param]=month;(page.paramInputs??={})[condition.param]='month';}
+      }
       page.sources=sourcesFor(model,page,s.sources||[]);
       page.root=tree(model,page,s.components||[]);
       if (!old) {
@@ -207,11 +251,25 @@ const StudioAssistantScreens = (() => {
         const uses=new Set();
         function bindings(n,parent){const alias=n.source||parent;if(!containers.has(n.type))uses.add(alias);for(const c of n.children||[])bindings(c,alias);}
         bindings(page.root,'main');
-        if(leaves.length>1 && uses.size===1 && leaves.every(n=>n.type==='KPI'&&!n.field)) throw Error(s.title+' · счётчики повторяют один показатель. Укажите данные для сравнения.');
+        if(leaves.length>1 && uses.size===1 && leaves.every(n=>n.type==='KPI'&&!n.field&&!n.valueExpr&&n.report===leaves[0].report)) throw Error(s.title+' · счётчики повторяют один показатель. Укажите данные для сравнения.');
         const displayed=page.sources.find(src=>uses.has(src.name));
-        if(uses.size===1 && displayed?.kind==='bo' && !displayed.filter && !displayed.link &&
-          leaves.every(n=>['Table','Detail','AutoForm','History','Status'].includes(n.type)||n.type==='Button'&&['detail','edit','create','save'].includes(n.action)&&(!n.createClass||n.createClass===displayed.cls)&&!Object.keys(n.seedBindings||{}).length))
-          throw Error(s.title+' · такой экран уже даёт штатный реестр. Для рабочего места свяжите выбор с данными или операцией из ТЗ.');
+        // A filter, conditional action, or a guided workflow changes the business interaction.
+        const native=!(page.kind==='wizard' && (s.components||[]).some(n=>n.type==='Tabs')) && !Object.keys(page.params||{}).length && uses.size===1 && displayed?.cls===page.cls &&
+          displayed?.kind==='bo' && !displayed.filter && !displayed.link && !displayed.sort &&
+          !itemsHaveConditions(s.components||[]) &&
+          leaves.every(n=>['Table','Detail','AutoForm','History','Status'].includes(n.type)||n.type==='Button'&&['detail','edit','create','save'].includes(n.action)&&(!n.createClass||n.createClass===displayed.cls)&&!Object.keys(n.seedBindings||{}).length);
+        if(native){
+          const issues=Pages.inspectPage(page,model);
+          if(issues.length)throw Error(issues.map(i=>i.path+' · '+i.message).join('\n'));
+          notes.push('«'+page.title+'» доступен в штатном реестре «'+cls.name+'».');
+          // A referenced route retains its stable ID and access rules while using the native view.
+          if(s.home||destinations.has(s.id)||route){
+            const target={id:s.id,title:s.title,cls:cls.id,kind:'registry',roles:s.roles??route?.roles??[]};
+            if(!route||StudioAssistantTools.revision(target)!==StudioAssistantTools.revision(route)||s.home&&model.navigation?.home!==s.id)
+              push('link_registry','Переход в реестр «'+cls.name+'»',{page:target,home:!!s.home});
+          }
+          continue;
+        }
       }
       const nav=model.navigation;
       if(!old||StudioAssistantTools.revision(page)!==StudioAssistantTools.revision(old)||s.home&&(nav?.home!==s.id||nav?.mode!=='pages'))

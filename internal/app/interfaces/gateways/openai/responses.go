@@ -17,11 +17,25 @@ const toolName = "propose_studio_changes"
 type Gateway struct {
 	client                   *http.Client
 	key, model, instructions string
-	schema                   json.RawMessage
+	schema, changesOnly      json.RawMessage
 }
 
-func New(client *http.Client, key, model, instructions string, schema json.RawMessage) *Gateway {
-	return &Gateway{client, key, model, instructions, schema}
+func New(client *http.Client, key, model, instructions string, schema json.RawMessage) (*Gateway, error) {
+	var generator struct {
+		Type                 string                     `json:"type"`
+		Properties           map[string]json.RawMessage `json:"properties"`
+		Required             []string                   `json:"required"`
+		AdditionalProperties bool                       `json:"additionalProperties"`
+	}
+	if err := json.Unmarshal(schema, &generator); err != nil {
+		return nil, err
+	}
+	delete(generator.Properties, "clarification")
+	changesOnly, err := json.Marshal(generator)
+	if err != nil {
+		return nil, err
+	}
+	return &Gateway{client: client, key: key, model: model, instructions: instructions, schema: schema, changesOnly: changesOnly}, nil
 }
 
 type message struct {
@@ -40,6 +54,7 @@ type request struct {
 	Instructions string    `json:"instructions"`
 	Input        []message `json:"input"`
 	Tools        []tool    `json:"tools"`
+	ToolChoice   string    `json:"tool_choice,omitempty"`
 	Parallel     bool      `json:"parallel_tool_calls"`
 	Store        bool      `json:"store"`
 	Stream       bool      `json:"stream"`
@@ -65,7 +80,16 @@ func (g *Gateway) Stream(ctx context.Context, in dtos.ChatInput, emit dtos.Emit)
 		messages = append(messages, message{m.Role, m.Text})
 	}
 	messages = append(messages, message{"user", string(payload)})
-	body, err := json.Marshal(request{Model: g.model, Instructions: g.instructions, Input: messages, Tools: []tool{{Type: "function", Name: toolName, Description: "Design the requested application in the open dev draft, including role-specific screens, components, bindings, rules and workflows. If a business decision is missing, return clarification alone. The integrator reviews the final proposal.", Parameters: g.schema}}, Stream: true, MaxTokens: 10000})
+	choice := ""
+	if in.RequireProposal || in.UseDefaults || in.Feedback != "" {
+		choice = "required"
+	}
+	parameters, instructions := g.schema, g.instructions
+	if in.UseDefaults {
+		parameters = g.changesOnly
+		instructions += "\nДля этой сборки пользователь поручил выбрать обратимые настройки самостоятельно. Вызови инструмент с рабочим предложением по имеющимся требованиям."
+	}
+	body, err := json.Marshal(request{ToolChoice: choice, Model: g.model, Instructions: instructions, Input: messages, Tools: []tool{{Type: "function", Name: toolName, Description: "Design the requested application in the open dev draft, including role-specific screens, components, bindings, rules and workflows. Use only the saved dev inventory as evidence of what exists. The integrator reviews the final proposal.", Parameters: parameters}}, Stream: true, MaxTokens: 10000})
 	if err != nil {
 		return err
 	}

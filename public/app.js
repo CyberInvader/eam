@@ -112,7 +112,11 @@ const app=createApp({
  },
  api(){const cls=this.c,sch=EAM.schema(this.m,cls);if(this.apiTab==='JSON Schema')return JSON.stringify(sch,null,2);if(this.apiTab==='GraphQL')return 'type '+cls.id+' {\n  id: ID!\n'+cls.attrs.map(a=>'  '+a.field+': '+({integer:'Int',number:'Float',boolean:'Boolean'}[sch.properties[a.field].type]||'String')+(a.required?'!':'')).join('\n')+'\n}';return 'GET    /api/v1/bo/'+cls.id+'\nPOST   /api/v1/bo/'+cls.id+'\nGET    /api/v1/bo/'+cls.id+'/{id}\nPATCH  /api/v1/bo/'+cls.id+'/{id}\nGET    /api/v1/bo/'+cls.id+'/$schema\nGET    /api/v1/bo/'+cls.id+'/{id}/$form\nGET    /api/v1/bo/'+cls.id+'/{id}/history\nPOST   /api/v1/bo/'+cls.id+'/query\nPOST   /api/v1/bo/'+cls.id+'/bulk\nPOST   /api/v1/bo/'+cls.id+'/{id}/transitions/{transition}';}
  },
- mounted(){if(!this.studio)this.roleChange(this.role);window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});window.addEventListener('keydown',this.globalKey);this.setWindowTitle();},
+ mounted(){if(!this.studio){
+   this.roleChange(this.role);
+   const route=this.visibleRuntimePages.find(p=>p.id===(this.runtimePageId||this.m.navigation?.home))||this.visibleRuntimePages[0];
+   if(route?.kind==='registry'&&(this.runtimePageId||this.m.navigation?.mode!=='registry'))this.showRuntimePage(route.id);
+ }window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});window.addEventListener('keydown',this.globalKey);this.setWindowTitle();},
  beforeUnmount(){window.removeEventListener('keydown',this.globalKey);},
  watch:{page(){this.setWindowTitle()},'ctx.app'(){this.setWindowTitle()},modal(value,old){
    if(!old&&value)this._focusReturn=document.activeElement;
@@ -149,7 +153,11 @@ const app=createApp({
    if(e.shiftKey&&(focused===first||focused===container||!container.contains(focused))){e.preventDefault();last.focus();}
    else if(!e.shiftKey&&(focused===last||!container.contains(focused))){e.preventDefault();first.focus();}
  },
- showRuntimePage(id){this.runtimePageId=id;this.runtimePages=true;this.runtimeReport=false;this.modal='';this.menu=false;this.selectedId='';this.syncAddress();window.scrollTo(0,0)},
+ showRuntimePage(id){
+   const route=this.visibleRuntimePages.find(p=>p.id===id);
+   if(!route)return;
+   if(route.kind==='registry')this.chooseClass(route.cls,false);else this.runtimePages=true;
+   this.runtimePageId=id;this.runtimeReport=false;this.modal='';this.menu=false;this.selectedId='';this.syncAddress();window.scrollTo(0,0)},
  toggleTheme(){this.theme=Theme.toggle()},
  go(id){this.runtimePages=false;this.runtimeReport=false;this.page=id;this.menu=false;this.modal='';this.error='';this.search='';this.selectedId='';window.scrollTo(0,0);this.syncAddress()},
  syncAddress(){if(typeof location==='undefined'||typeof history==='undefined')return;
@@ -172,7 +180,7 @@ const app=createApp({
  notify(m){this.msg=m;clearTimeout(this.timer);this.timer=setTimeout(()=>this.msg='',3500)},
  open(kind,defaults={}){this.entryErrors=[];this.comment='';this.modal=kind;this.buf={...defaults};this.error='';this.menu=false},
  chooseEnv(v){this.tableQuery='';this.env=v;if(!this.roles.includes(this.role))this.role=this.roles[0];this.modal='';this.selectedId='';this.reportIdx=0;this.search='';this.syncAddress()},
- chooseClass(id){this.runtimePages=false;this.apiRecord='';this.apiBody='{}';this.apiResponse=null;this.runtimeReport=false;this.classId=id;this.selectedId='';this.search='';this.error=''},
+ chooseClass(id,sync=true){this.runtimePageId='';this.runtimePages=false;this.apiRecord='';this.apiBody='{}';this.apiResponse=null;this.runtimeReport=false;this.classId=id;this.selectedId='';this.search='';this.error='';if(sync&&!this.studio)this.syncAddress()},
 
  ensureEdit(){if(this.editable)return true;this.notify('Редактирование доступно в dev.');return false},
  add(kind){
@@ -208,6 +216,15 @@ const app=createApp({
  fieldType(c,id){return this.m.tables.find(t=>t.id===c.table)?.fields.find(f=>f.id===id)||{}},
  relation(c,id){return this.m.relations.find(r=>r.from===c.table&&r.field===id&&r.kind!=='N:M')},
  refClass(c,id){return Rules.referenceTarget(this.m,c,id,c.refChecks?.find(rule=>rule.field===id)?.targetClass)},
+ linkedRecord(c,field,id){
+   const target=this.refClass(c,field);
+   if(!target||!target.perms[this.role]?.read||!this.allowClass(target))return null;
+   return (this.availableRows[target.id]||[]).find(r=>r.id===id)||null;
+ },
+ openLinkedRecord(c,field,id){
+   const target=this.refClass(c,field),row=this.linkedRecord(c,field,id);
+   if(row){this.chooseClass(target.id);this.showRecord(row);}
+ },
  refChoices(c,id,values){return this.refs(c,id).filter(row=>Rules.referenceMatches(c,id,row,values))},
  refs(c,id){const ref=this.refClass(c,id);return ref?this.availableRows[ref.id]||[]:[]},
  display(c,id,v){if(v==null||v==='')return '';const ref=this.refClass(c,id);if(ref){const row=this.refs(c,id).find(r=>r.id===v);return row?this.visibleData(ref,row)[ref.attrs[0]?.field]||row.id:v}return typeof v==='boolean'?(v?'Да':'Нет'):String(v)},
@@ -218,13 +235,19 @@ const app=createApp({
  allowClass(cls){return !!cls&&(!cls.feature||this.feature(cls.feature))},
  openRuntimeHome(){
    this.runtimePageId='';this.go('runtime');this.roleChange(this.role);
-   this.runtimePages=this.m.navigation?.mode!=='registry'&&this.visibleRuntimePages.length>0;
+   const start=this.visibleRuntimePages.find(p=>p.id===this.m.navigation?.home)||this.visibleRuntimePages[0];
+   if(this.m.navigation?.mode!=='registry'&&start){this.showRuntimePage(start.id);return;}
+   this.runtimePages=false;
    this.syncAddress();
  },
  runtime(){if(this.env==='dev')this.env=this.target;this.openRuntimeHome()},
  roleChange(role){this.role=this.roles.includes(role)?role:this.roles[0];role=this.role;this.selectedId='';this.modal='';this.apiResponse=null;
    if(!this.c?.perms[role]?.read||!this.allowClass(this.c))this.classId=this.m.classes.find(c=>c.perms[role]?.read&&this.allowClass(c))?.id||this.c?.id||'';
    if(!this.studio&&this.runtimePages&&!this.visibleRuntimePages.length)this.runtimePages=false;
+   else if(!this.studio&&this.runtimePages){
+     const start=this.visibleRuntimePages.find(p=>p.id===this.runtimePageId)||this.visibleRuntimePages.find(p=>p.id===this.m.navigation?.home)||this.visibleRuntimePages[0];
+     if(start?.kind==='registry')this.showRuntimePage(start.id);
+   }
    if(!this.feature('reports'))this.runtimeReport=false;
  },
  assumeRole(role,user){this.subjectId=user;this.runtime();this.roleChange(role)},

@@ -9,7 +9,12 @@ const StudioAssistantIntegration = {
       if(errors.length)throw Error(errors.map(x=>x.path+' · '+x.message).join('\n'));
       if(specification.clarification)return StudioAgentContract.question(specification);
     }
-    const proposal=StudioAssistantTools.propose({...input,specification});
+    let proposal;
+    try{proposal=StudioAssistantTools.propose({...input,specification});}
+    catch(error){
+      if(!error.registryCovered)throw error;
+      return {kind:'answer',text:[error.message,...(specification?.manualSteps||[]).map(s=>s.requirement+' · '+s.editor+' · '+s.action)].join('\n')};
+    }
     const draft=StudioAssistantTools.materialize(proposal,{model:input.model,contextId:input.contextId});
     const issues=this.definitionIssues(draft);
     if(issues.length)throw Error(issues.map(i=>(i.pointer||i.path)+' · '+i.message).join('\n'));
@@ -21,6 +26,10 @@ const StudioAssistantIntegration = {
     const {space,project}=this.assistantContext(id);
     const input={...data,model:project.draft,appName:space.app,projectId:id,contextId:id};
     if(!this.editable)throw Error('Откройте окружение dev для работы с черновиком.');
+    if(input.previousProposal){
+      const p=input.previousProposal;
+      if(p.contextId!==id||p.baseVersion!==StudioAssistantTools.revision(project.draft))delete input.previousProposal;
+    }
     if(this.assistantMode==='live'){
       return StudioCloudChat.plan(input,spec=>this.makeAssistantPlan(input,spec),revision=>{
         this.assistantContext(id);
