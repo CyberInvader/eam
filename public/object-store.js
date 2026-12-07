@@ -105,5 +105,15 @@ const ObjectStore = (() => {
     env.rows=stage.rows;env.log=stage.log;env.outbox=stage.outbox;
     return {...result,data};
   }
-  return {canRead,project,write,fail,errorList,event,nextDeadline};
+  function archive(model,env,cls,role,id){
+    const row=cls&&env.rows[cls.id]?.find(r=>r.id===id);
+    if(!row||!cls.softDelete||!cls.perms?.[role]?.update||!canRead(model,cls,role,row))return fail(403,'archive_denied','Архивирование записи недоступно.');
+    for(const rel of model.relations.filter(r=>r.to===cls.table)){
+      if(model.classes.some(c=>c.table===rel.from&&(env.rows[c.id]||[]).some(r=>!r.deleted&&r.data[rel.field]===id)))
+        return fail(409,'referenced','На запись ссылаются другие объекты.');
+    }
+    row.deleted=true;row.events.push('Перемещена в архив · '+role);event(env,cls,row,'deleted',role);
+    return {ok:true,recordId:id};
+  }
+  return {canRead,project,write,archive,fail,errorList,event,nextDeadline};
 })();

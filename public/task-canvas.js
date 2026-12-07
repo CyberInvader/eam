@@ -149,7 +149,7 @@
       },
       setMode(mode){
         if(!this.editable||!this.chosen)return;
-        this.mode=this.mode===mode?'':mode;this.search='';this.cursor=null;this.when='yes';
+        this.mode=this.mode===mode?'':mode;this.search='';this.cursor=null;this.when=this.chosen?.node.type==='switchValue'?'default':'yes';
         if(this.mode==='append')this.$nextTick(()=>this.$refs.filter?.focus());
         else if(this.mode==='connect')this.$nextTick(()=>this.$refs.viewport?.focus({preventScroll:true}));
       },
@@ -228,7 +228,7 @@
         </div>
         <div v-if="mode" class="tc-mode">
           <span aria-live="polite">{{mode==='append'?'Следующий шаг после':'Выберите, куда ведёт шаг'}} <strong>{{chosen.node.title}}</strong></span>
-          <label v-if="chosen.node.type==='branch'||chosen.node.onError==='catch'">Выход <select v-model="when"><option v-if="chosen.node.type!=='branch'" value="yes">Успех</option><template v-else><option value="yes">Да</option><option value="no">Нет</option></template><option v-if="chosen.node.onError==='catch'" value="error">Ошибка</option></select></label>
+          <label v-if="['branch','switchValue'].includes(chosen.node.type)||chosen.node.onError==='catch'">Выход <select v-model="when"><template v-if="chosen.node.type==='switchValue'"><option v-for="c in chosen.node.params.cases" :value="c.id">{{c.value}}</option><option value="default">Иначе</option></template><option v-else-if="chosen.node.type!=='branch'" value="yes">Успех</option><template v-else><option value="yes">Да</option><option value="no">Нет</option></template><option v-if="chosen.node.onError==='catch'" value="error">Ошибка</option></select></label>
           <button class="tc-icon" title="Отмена" aria-label="Отменить действие на графе" @click="mode==='append'?closePicker():cancel()"><ic n="X"></ic></button>
         </div>
         <div class="tc-deck">
@@ -244,7 +244,7 @@
               <svg class="tc-wires" aria-hidden="true">
                 <g v-for="l in wires" :key="l.edge.from+':'+l.edge.to+':'+l.edge.when" :class="{negative:l.edge.when==='no',related:l.edge.from===selected||l.edge.to===selected}">
                   <path :d="l.d"></path><path :d="l.arrow"></path><circle :cx="l.origin.x" :cy="l.origin.y" r="2.7"></circle>
-                  <text v-if="l.edge.when!=='always'" :x="l.label.x" :y="l.label.y">{{l.edge.when==='error'?'Ошибка':l.edge.when==='yes'?'Да':'Нет'}}</text>
+                  <text v-if="l.edge.when!=='always'" :x="l.label.x" :y="l.label.y">{{l.edge.when==='error'?'Ошибка':l.edge.when==='yes'?'Да':l.edge.when==='no'?'Нет':l.edge.when==='default'?'Иначе':flow.nodes.find(n=>n.id===l.edge.from)?.params.cases?.find(c=>c.id===l.edge.when)?.value}}</text>
                 </g>
                 <path v-if="mode==='connect'&&cursor" class="tc-rubber" :d="'M '+(chosen.x+88)+' '+(chosen.y+35)+' L '+cursor.x+' '+cursor.y"></path>
               </svg>
@@ -252,7 +252,7 @@
                 :aria-disabled="mode==='connect'&&(v.node.id===selected||v.node.type==='input')"
                 :class="['tl-node','tc-node',{chosen:v.node.id===selected,candidate:mode==='connect'&&v.node.id!==selected&&v.node.type!=='input'}]"
                 :style="{left:v.x+'px',top:v.y+'px'}" @focus="reveal(v)" @pointerdown.stop="pointerDown($event,v)" @click.stop="choose(v)">
-                <small><ic :n="v.node.type==='branch'?'GitBranch':v.node.type==='input'?'Play':v.node.type==='join'?'Workflow':'Zap'"></ic>{{types[v.node.type][0]}}</small><b>{{v.node.title}}</b><span v-if="outputs?.[v.node.id]" class="au-port-caption">↳ {{outputs[v.node.id]}}</span>
+                <small><ic :n="v.node.type==='branch'?'GitBranch':v.node.type==='input'?'Play':v.node.type==='join'?'Workflow':'Zap'"></ic>{{types[v.node.type][0]}}</small><b>{{v.node.title}}</b><span v-if="outputs?.[v.node.id]" class="au-port-caption" :title="outputs[v.node.id]">↳ {{outputs[v.node.id]}}</span>
               </button>
             </div>
           </div>

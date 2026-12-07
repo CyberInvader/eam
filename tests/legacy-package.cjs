@@ -8,7 +8,7 @@ const {webcrypto} = require('node:crypto');
 const context = vm.createContext({crypto:webcrypto});
 context.window = context;
 const dist = path.join(__dirname,'..','public');
-for(const filename of ['model','rules','object-store','tasklab','airport-pages','airport-model','workflow-studio']){
+for(const filename of ['model','rules','object-store','automation-data','tasklab','airport-pages','airport-model','workflow-studio']){
   vm.runInContext(fs.readFileSync(path.join(dist,filename+'.js'),'utf8'),context,{filename});
 }
 const {EAM,AirportModel,Rules,TaskRunner,WorkflowEngine,ObjectStore} = vm.runInContext(

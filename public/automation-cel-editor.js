@@ -1,5 +1,6 @@
 /* Edit a copy until the user explicitly saves the predicate. */
 window.AutomationCelEditor={
+  components:{AutomationFieldPicker:window.AutomationFieldPicker},
   props:['title','catalog','condition','raw','editable'],
   emits:['save','close'],
   data(){
@@ -30,6 +31,7 @@ window.AutomationCelEditor={
   },
   watch:{draft:{deep:true,handler(){this.verdict='';}},source(){this.verdict='';},mode(){this.verdict='';}},
   methods:{
+    pickerOptions(rows){return rows.map(p=>({...p,id:AutomationCEL.path(p)}));},
     path:AutomationCEL.path,typeName:AutomationCEL.typeName,operators(){return AutomationCEL.operators;},
     item(ref){return this.catalog.find(p=>AutomationCEL.same(p,ref));},
     lookup(key){return this.catalog.find(p=>AutomationCEL.path(p)===key);},
@@ -55,6 +57,11 @@ window.AutomationCelEditor={
     },
     setRight(rule,key){
       rule.right=key==='literal'?{value:this.initial(this.item(rule.left))}:AutomationCEL.ref(this.lookup(key));
+    },
+    insertRaw(path){
+      const el=this.$refs.rawInput,start=el?.selectionStart??this.source.length,end=el?.selectionEnd??start;
+      this.source=this.source.slice(0,start)+path+this.source.slice(end);
+      this.$nextTick(()=>{el?.focus();el?.setSelectionRange(start+path.length,start+path.length);});
     },
     openRaw(){
       if(this.mode==='visual'&&this.plan.text&&!this.source)this.source=this.plan.text;
@@ -96,9 +103,9 @@ window.AutomationCelEditor={
             <button type="button" v-for="s in suggestions" :disabled="draft.rules.length>=16" @click="suggest(s)">{{s.l.label}} {{s.r.type==='list'?'в списке':'←'}} {{s.r.sourceTitle}} · {{s.r.label}}</button></section>
           <label v-if="draft.rules.length>1">Как объединить условия<select v-model="draft.match" :disabled="!editable"><option value="all">Выполнены все (И)</option><option value="any">Выполнено любое (ИЛИ)</option></select></label>
           <div v-for="(r,i) in draft.rules" :key="i" class="au-cel-rule">
-            <label>Поле или результат<select :value="key(r.left)" @change="setLeft(r,$event.target.value)" :disabled="!editable"><option disabled value="">Выберите поле</option><optgroup v-for="g in groups" :label="g.label"><option v-for="p in g.items" :value="path(p)">{{p.label}} · {{typeName(p)}}</option></optgroup></select></label>
+            <div><span>Поле или результат</span><automation-field-picker caption="Выбрать поле условия" :options="pickerOptions(catalog)" :selected="key(r.left)" :disabled="!editable" @pick="setLeft(r,$event)"></automation-field-picker></div>
             <label>Оператор<select v-model="r.op" @change="resetRight(r)" :disabled="!editable"><option v-for="op in ops(r)" :value="op">{{operators()[op]}}</option></select></label>
-            <label v-if="!['has','absent'].includes(r.op)">С чем сравнить<select :disabled="!editable" :value="r.right&&Object.hasOwn(r.right,'value')?'literal':key(r.right)" @change="setRight(r,$event.target.value)"><option disabled value="">Выберите источник</option><option v-if="r.op!=='in'" value="literal">Заданное значение</option><option v-for="p in rights(r)" :value="path(p)">{{p.group}} → {{p.label}}</option></select></label>
+            <div v-if="!['has','absent'].includes(r.op)"><span>С чем сравнить</span><automation-field-picker caption="Выбрать поле для сравнения" :options="pickerOptions(rights(r))" :selected="key(r.right)" :clear-label="r.op==='in'?'':'Заданное значение'" :disabled="!editable" @pick="setRight(r,$event||'literal')"></automation-field-picker></div>
             <label v-if="r.right&&Object.hasOwn(r.right,'value')&&item(r.left)">Значение
               <select v-if="item(r.left).type==='bool'" :value="String(r.right.value)" :disabled="!editable" @change="r.right.value=$event.target.value==='true'"><option value="true">Да</option><option value="false">Нет</option></select>
               <select v-else-if="item(r.left).type==='enum'&&item(r.left).opts?.length" v-model="r.right.value" :disabled="!editable"><option v-for="v in item(r.left).opts">{{v}}</option></select>
@@ -113,8 +120,8 @@ window.AutomationCelEditor={
             <label v-for="p in plan.operands">{{p.group}} → {{p.label}}<input :value="sampleValue(p)" @input="samples[path(p)]=$event.target.value;verdict=''"></label>
             <button type="button" @click="probe">Проверить условие</button><output aria-live="polite">{{verdict}}</output></details>
         </template>
-        <template v-else><label>Выражение CEL<textarea rows="4" spellcheck="false" v-model="source" :disabled="!editable"></textarea></label>
-          <details v-if="catalog.length"><summary>Доступные поля и результаты</summary><div v-for="g in groups"><h4>{{g.label}}</h4><button type="button" v-for="p in g.items" :disabled="!editable" @click="source+=path(p)">{{p.label}}</button></div></details></template>
+        <template v-else><label>Выражение CEL<textarea ref="rawInput" rows="4" spellcheck="false" v-model="source" :disabled="!editable"></textarea></label>
+          <automation-field-picker :options="pickerOptions(catalog)" caption="Вставить поле в CEL" :disabled="!editable" @pick="insertRaw"></automation-field-picker></template>
         <p v-if="plan.error" role="alert">{{plan.error}}</p>
       </div>
       <footer><span v-if="!plan.error&&!plan.text" class="sub">Условие не задано</span><button type="button" @click="$emit('close')">Закрыть</button><button v-if="editable" type="button" class="primary" :disabled="!!plan.error" @click="save">Сохранить условие</button></footer>

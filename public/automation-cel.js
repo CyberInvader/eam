@@ -2,14 +2,20 @@
 const AutomationCEL = (() => {
   const operators={eq:'равно',ne:'не равно',gt:'больше',ge:'не меньше',lt:'меньше',le:'не больше',in:'входит в список',has:'задано',absent:'отсутствует'};
   const signs={eq:'==',ne:'!=',gt:'>',ge:'>=',lt:'<',le:'<=',in:'in'};
-  const typeNames={ref:'Запись',list:'Список',number:'Число',bool:'Да / нет',date:'Дата',datetime:'Дата и время',enum:'Перечисление',string:'Текст',any:'Значение'};
   const same=(a,b)=>!!a&&!!b&&(a.field!==undefined?a.field===b.field:a.node===b.node&&a.key===b.key);
   const ref=item=>item.field!==undefined?{field:item.field}:{node:item.node,key:item.key};
-  const typeName=p=>(typeNames[p.type]||p.type)+(p.target?' · '+(p.targetName||p.target):'');
+  const typeName=p=>AutomationData.describe(p);
   // Imported package IDs may contain hyphens or a reserved name. Escape them injectively.
-  const ident=s=>/^[A-Za-z_]\w*$/.test(s)&&!['__proto__','prototype','constructor'].includes(s)&&!s.startsWith('_x_')
+  const ident=s=>/^[A-Za-z_]\w*$/.test(s)&&!['__proto__','prototype','constructor'].includes(s)&&!['_each','_items'].includes(s)&&!s.startsWith('_x_')
     ?s:'_x_'+Array.from(s,c=>c.codePointAt(0).toString(16)).join('_');
-  const parts=o=>Object.hasOwn(o,'field')?['bo',ident(o.field)]:['steps',ident(o.node),...o.key.split('.').map(ident)];
+  function parts(o){
+    const field=Object.hasOwn(o,'field');
+    const [base,...nested]=AutomationData.unpack(field?o.field:o.key);
+    const prefix=field?['bo']:['steps',ident(o.node)];
+    const root=field?[ident(base)]:base.split('.').map(ident);
+    if(nested.includes(null))return [...prefix,'_items',...root,...nested.map(k=>k===null?'_each':ident(k))];
+    return [...prefix,...root,...nested.map(ident)];
+  }
   const path=o=>parts(o).join('.');
   function allowedOps(left){
     if(!['string','enum','ref','number','bool','date','datetime','text','file'].includes(left.type))return ['has','absent'];
@@ -19,7 +25,7 @@ const AutomationCEL = (() => {
     return [...ops,'has','absent'];
   }
   function comparable(a,b,op){
-    if(op==='in')return b.type==='list'&&(a.type==='ref'?!!a.target&&a.target===b.target:!b.target);
+    if(op==='in')return b.type==='list'&&(!b.items||b.items.type==='any'||comparable(a,b.items,'eq'))&&(a.type==='ref'?!!a.target&&a.target===b.target:!b.target);
     if(a.type==='ref'||b.type==='ref')return a.type===b.type&&!!a.target&&a.target===b.target;
     if(a.type==='enum'||b.type==='enum')return ['string','enum'].includes(a.type)&&['string','enum'].includes(b.type);
     return a.type===b.type;
@@ -79,12 +85,15 @@ const AutomationCEL = (() => {
   function evaluate(plan,read,base={}){
     const ctx=Object.assign(Object.create(null),base);
     ctx.steps=Object.create(null);
-    if(base.bo)ctx.bo=Object.assign(Object.create(null),base.bo);
-    for(const item of plan.operands){
+    if(base.bo)ctx.bo=Object.assign(Object.create(null),JSON.parse(JSON.stringify(base.bo)));
+    for(const item of [...plan.operands].sort((a,b)=>parts(a).length-parts(b).length)){
       let at=ctx;
       const keys=parts(item);
-      for(const k of keys.slice(0,-1))at=at[k]??=Object.create(null);
-      at[keys.at(-1)]=read(item);
+      for(const k of keys.slice(0,-1)){
+        if(Object.hasOwn(at,k)&&(!at[k]||typeof at[k]!=='object')){at=null;break;}
+        at=at[k]??=Object.create(null);
+      }
+      if(at){const value=read(item);at[keys.at(-1)]=value&&typeof value==='object'?JSON.parse(JSON.stringify(value)):value;}
     }
     const result=Rules.evaluate(plan.text,ctx);
     if(typeof result!=='boolean')throw Error('Условие должно вернуть true или false.');

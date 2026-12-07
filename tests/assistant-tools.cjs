@@ -6,7 +6,7 @@ const {webcrypto}=require('node:crypto');
 const dist=path.join(__dirname,'../public');
 const ctx=vm.createContext({console,crypto:webcrypto,Intl,Date,setTimeout,clearTimeout,structuredClone});
 ctx.window=ctx;
-for(const file of ['model','rules','page-sources','pages','app-settings','object-store','workflow-studio','event-studio','tasklab','assistant-tools']){
+for(const file of ['model','rules','page-sources','pages','app-settings','object-store','workflow-studio','event-studio','automation-data','tasklab','assistant-tools']){
   vm.runInContext(fs.readFileSync(path.join(dist,file+'.js'),'utf8'),ctx,{filename:file+'.js'});
 }
 const {EAM,StudioAssistantTools:ai,WorkflowEngine:flow,ObjectStore:store}=vm.runInContext('({EAM,StudioAssistantTools,WorkflowEngine,ObjectStore})',ctx);

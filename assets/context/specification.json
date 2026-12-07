@@ -2531,6 +2531,15 @@
                 "type": {
                   "type": "string",
                   "enum": [
+                    "compose",
+                    "array",
+                    "atIndex",
+                    "switchValue",
+                    "boArchive",
+                    "http",
+                    "connector",
+                    "script",
+                    "sql",
                     "input",
                     "boLookup",
                     "boCreate",
@@ -2684,7 +2693,7 @@
                           "key": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 80
+                            "maxLength": 1500
                           }
                         },
                         "required": [
@@ -2724,7 +2733,7 @@
                                       "field": {
                                         "type": "string",
                                         "minLength": 1,
-                                        "maxLength": 80
+                                        "maxLength": 1500
                                       }
                                     },
                                     "required": [
@@ -2744,7 +2753,7 @@
                                       "key": {
                                         "type": "string",
                                         "minLength": 1,
-                                        "maxLength": 80
+                                        "maxLength": 1500
                                       }
                                     },
                                     "required": [
@@ -2777,7 +2786,7 @@
                                       "field": {
                                         "type": "string",
                                         "minLength": 1,
-                                        "maxLength": 80
+                                        "maxLength": 1500
                                       }
                                     },
                                     "required": [
@@ -2797,7 +2806,7 @@
                                       "key": {
                                         "type": "string",
                                         "minLength": 1,
-                                        "maxLength": 80
+                                        "maxLength": 1500
                                       }
                                     },
                                     "required": [
@@ -2847,6 +2856,151 @@
                         "rules"
                       ],
                       "additionalProperties": false
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
+                          },
+                          "valueJSON": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 12000
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 64
+                    },
+                    "cases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 32
+                    },
+                    "index": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "exampleJSON": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12000
+                    },
+                    "requestJSON": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12000
+                    },
+                    "responseJSON": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12000
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": [
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE"
+                      ]
+                    },
+                    "connectionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "system": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "code": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "query": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "operation": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "expression": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
                     },
                     "where": {
                       "type": "string",
@@ -2943,7 +3097,7 @@
                 "key": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 80
+                  "maxLength": 1500
                 }
               },
               "required": [
@@ -2978,8 +3132,14 @@
                     "number",
                     "bool",
                     "date",
-                    "list"
+                    "list",
+                    "object"
                   ]
+                },
+                "exampleJSON": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 12000
                 },
                 "required": {
                   "type": "boolean"
@@ -3012,12 +3172,21 @@
                   "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
                 },
                 "when": {
-                  "type": "string",
-                  "enum": [
-                    "always",
-                    "yes",
-                    "no",
-                    "error"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "yes",
+                        "no",
+                        "error",
+                        "default"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^case_[A-Za-z0-9_]+$"
+                    }
                   ]
                 }
               },

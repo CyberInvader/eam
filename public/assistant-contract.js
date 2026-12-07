@@ -12,23 +12,30 @@ const StudioAgentContract = (() => {
   const hours={type:'integer',minimum:1,maximum:8760};
   const scalar={anyOf:[{...str,maxLength:500},{type:'number'},{type:'boolean'}]};
   const binding=obj({field:str,kind:choice('input','literal'),value:scalar},['field','kind','value']);
-  const operand={anyOf:[obj({field:str},['field']),obj({node:id,key:str},['node','key'])]};
+  const portKey={...str,maxLength:1500};
+  const sampleJSON={type:'string',minLength:1,maxLength:12000};
+  const operand={anyOf:[obj({field:portKey},['field']),obj({node:id,key:portKey},['node','key'])]};
   const rightOperand={anyOf:[...operand.anyOf,obj({value:{anyOf:[{type:'string',maxLength:500},{type:'number'},{type:'boolean'}]}},['value'])]};
   const condition=obj({match:choice('all','any'),rules:{...list(obj({left:operand,op:choice('eq','ne','gt','ge','lt','le','in','has','absent'),right:rightOperand},['left','op']),16),minItems:1}},['match','rules']);
   const node=obj({
-    id,type:choice('input','boLookup','boCreate','boUpdate','boQuery','transition','branch','transform','map','join','wait','notify','subtask'),
+    id,type:choice('compose','array','atIndex','switchValue','boArchive','http','connector','script','sql','input','boLookup','boCreate','boUpdate','boQuery','transition','branch','transform','map','join','wait','notify','subtask'),
     title:str,onError:choice('fail','retry','continue','catch'),retries:{type:'integer',minimum:0,maximum:5},
     params:obj({entity:str,output:contextKey,recordKey:contextKey,bindings:list(binding,32),
       field:contextKey,equals:scalar,target:contextKey,text:{...str,maxLength:500},flowId:id,
-      sources:list(obj({slot:str,node:id,key:str},['slot','node','key']),40),recipient:str,condition,where:{...str,maxLength:500},
+      sources:list(obj({slot:str,node:id,key:portKey},['slot','node','key']),40),recipient:str,condition,
+      members:list(obj({id,name:str,value:scalar,valueJSON:sampleJSON},['id','name']),64),
+      cases:list(obj({id,value:scalar},['id','value']),32),index:{type:'integer',minimum:1},
+      exampleJSON:sampleJSON,requestJSON:sampleJSON,responseJSON:sampleJSON,url:{...str,maxLength:500},method:choice('GET','POST','PUT','PATCH','DELETE'),
+      connectionId:id,system:str,code:{...str,maxLength:600},query:{...str,maxLength:600},operation:str,expression:{...str,maxLength:600},
+      where:{...str,maxLength:500},
       limit:{type:'integer',minimum:1,maximum:10000},transitionId:id,waitKind:choice('signal','timer','event'),seconds:{type:'integer',minimum:1,maximum:604800},eventType:str})
   },['id','title','type']);
   const task=obj({id,name:str,inputClass:str,roles:list(str,16),nodes:list(node,64),
     trigger:choice('Кнопка UI','Переход процесса','Событие БО','Расписание','API'),eventOp:choice('created','updated','transitioned'),
     periodMinutes:{type:'integer',minimum:1,maximum:525600},scheduleRole:str,
-    results:list(obj({label:str,node:id,key:str},['label','node','key']),32),
-    inputs:list(obj({key:contextKey,label:str,type:choice('string','number','bool','date','list'),required:{type:'boolean'}},['key','label','type']),32),
-    edges:list(obj({from:id,to:id,when:choice('always','yes','no','error')},['from','to']),128)},['id','name','nodes','edges']);
+    results:list(obj({label:str,node:id,key:portKey},['label','node','key']),32),
+    inputs:list(obj({key:contextKey,label:str,type:choice('string','number','bool','date','list','object'),exampleJSON:sampleJSON,required:{type:'boolean'}},['key','label','type']),32),
+    edges:list(obj({from:id,to:id,when:{anyOf:[choice('always','yes','no','error','default'),{type:'string',pattern:'^case_[A-Za-z0-9_]+$'}]}},['from','to']),128)},['id','name','nodes','edges']);
   const cond=obj({field:str,op:choice('equals','different','filled','empty'),value:scalar},['field','op']);
   const argument=obj({to:contextKey,source:choice('field','value','id'),field:str,value:scalar},['to','source']);
   const launch=obj({task:id,mappings:list(argument,32)},['task']);

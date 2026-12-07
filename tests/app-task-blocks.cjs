@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const context = vm.createContext({console, crypto:crypto.webcrypto, structuredClone});
 context.window = context;
 const dist = path.join(__dirname, '..', 'public');
-for (const name of ['model','rules','object-store','tasklab','insights','adminlab','page-sources','pages'])
+for (const name of ['model','rules','object-store','automation-data','tasklab','insights','adminlab','page-sources','pages'])
   vm.runInContext(fs.readFileSync(path.join(dist,name+'.js'),'utf8'),context,{filename:name+'.js'});
 const {EAM,Rules,ObjectStore,TaskRunner,Insights,TenantAdmin,PageSources,Pages} =
   vm.runInContext('({EAM,Rules,ObjectStore,TaskRunner,Insights,TenantAdmin,PageSources,Pages})',context);

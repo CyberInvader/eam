@@ -1,0 +1,31 @@
+.af-contract {display:grid;gap:12px;margin:14px 0}
+.af-contract>section {min-width:0;border:1px solid var(--line);border-radius:9px;padding:12px}
+.af-contract>section:first-child {border-inline-start:3px solid var(--accent)}
+.af-contract>section h3,.af-dialog h3 {margin:0 0 6px}
+.af-input {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin-top:9px}
+.af-input>small,.af-out small,.af-operand small,.af-trigger small,.af-results small {color:var(--muted);font-size:11px}
+.af-input>.af-picker {grid-column:1/-1}
+.af-picker,.af-input,.af-member {min-width:0}
+.af-picker .af-trigger {width:100%;display:grid;gap:3px;text-align:start;white-space:normal;padding:7px 9px}
+.af-out {border-top:1px solid var(--line);padding:7px 0}
+.af-out summary {display:flex;align-items:baseline;justify-content:space-between;gap:6px;cursor:pointer}
+.af-out summary:before {content:'▸';color:var(--muted)}
+.af-out[open] summary:before {content:'▾'}
+.af-out summary span {flex:1;min-width:0;overflow-wrap:anywhere}
+.af-path,.af-operand {padding:4px 0 4px 9px;overflow-wrap:anywhere;font-size:12px}
+.af-dialog {box-sizing:border-box;margin:auto;padding:16px;width:min(600px,94vw);max-height:78dvh;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:0 15px 65px #0005}
+.af-dialog[open]{display:flex;flex-direction:column;gap:10px}
+.af-dialog::backdrop{background:#0b152c88}
+.af-dialog header,.af-dialog footer,.af-member>div:first-child {position:static;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.af-dialog header,.af-dialog footer {background:var(--panel)}
+.af-results {overflow:auto;min-height:6em}
+.af-results h4 {margin:10px 0 4px;color:var(--muted)}
+.af-results button {display:flex;justify-content:space-between;align-items:center;gap:14px;text-align:start;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--text);padding:7px 5px 7px calc(6px + var(--field-depth)*6px);white-space:normal}
+.af-results button:is(:hover,:focus-visible,[aria-pressed=true]) {background:var(--panel);box-shadow:inset 3px 0 var(--accent)}
+.af-results small {text-align:end}
+.af-results button span,.af-settings label {overflow-wrap:anywhere}
+.af-value {display:grid;gap:5px;margin:6px 0;min-width:0}
+.af-member {margin:7px 0;padding:5px 2px 5px 9px;border-inline-start:2px solid var(--line)}
+.af-member input,.af-value>select,.af-value>input {box-sizing:border-box;min-width:0;max-width:100%}
+.af-value>button {justify-self:start}
+@media(max-width:550px){.af-dialog {padding:10px}.af-results button{gap:6px}.af-member{padding-inline-start:6px}}

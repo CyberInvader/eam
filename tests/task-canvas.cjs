@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const {boot}=require('./studio-empty-app.cjs');
 const ctx=vm.createContext({console,crypto:require('node:crypto').webcrypto});
 ctx.window=ctx;
-for(const file of ['task-canvas','tasklab'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../public',file+'.js'),'utf8'),ctx);
+for(const file of ['task-canvas','automation-data','tasklab'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../public',file+'.js'),'utf8'),ctx);
 function instance(component,props){
   const state={...props,...component.data()};
   for(const [k,fn] of Object.entries(component.methods))state[k]=fn.bind(state);

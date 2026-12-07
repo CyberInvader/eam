@@ -17,7 +17,7 @@ const StudioAssistantAutomation = (() => {
     return [...merged.values()];
   }
   const blocks = {
-    boQuery:['entity'],transition:['entity','transitionId'],input:[], join:[], wait:[], notify:['text'], map:['field'], transform:['field','target'], branch:['field','equals'],
+    compose:['members'],array:['members'],atIndex:[],switchValue:['cases'],boArchive:['entity'],http:[],connector:[],sql:['entity','query'],script:[],boQuery:['entity'],transition:['entity','transitionId'],input:[], join:[], wait:[], notify:['text'], map:['field'], transform:['field','target'], branch:['field','equals'],
     subtask:['flowId'], boLookup:['entity','output','recordKey'], boCreate:['entity','output','bindings'],
     boUpdate:['entity','output','recordKey','bindings']
   };
@@ -49,15 +49,24 @@ const StudioAssistantAutomation = (() => {
     }
     function node(item) {
       const params = {...item.params}, required = blocks[item.type];
-      const optional={notify:['sources','recipient'],boLookup:['sources'],boCreate:['sources'],boUpdate:['sources'],
+      const optional={compose:['sources'],array:['sources'],atIndex:['sources','index'],switchValue:['sources'],boArchive:['sources','recordKey'],
+        sql:['sources','limit'],http:['url','method','connectionId','requestJSON','responseJSON','sources'],
+        connector:['system','requestJSON','responseJSON','sources'],script:['sources','operation','code','expression','exampleJSON','field'],notify:['sources','recipient'],boLookup:['sources'],boCreate:['sources'],boUpdate:['sources'],
         boQuery:['where','limit','condition'],transition:['sources','recordKey'],branch:['sources','condition'],subtask:['sources'],transform:['sources'],
-        map:['sources','limit','flowId'],wait:['waitKind','seconds','eventType']};
+        map:['sources','limit','flowId'],wait:['waitKind','seconds','eventType','sources','exampleJSON']};
       const allowed=[...(required||[]),...(optional[item.type]||[])];
       const refs=params.sources||[];
       const replaces=k=>item.type==='branch'&&params.condition&&['field','equals'].includes(k) || k==='field'&&refs.some(r=>r.slot==='value') || k==='recordKey'&&refs.some(r=>r.slot==='record') ||
         k==='text'&&refs.some(r=>r.slot==='message');
       if(!required||required.some(k=>!Object.hasOwn(params,k)&&!replaces(k))||Object.keys(params).some(k=>!allowed.includes(k)))
         throw Error(item.title+' · параметры блока '+item.type+': '+allowed.join(', '));
+      for(const [key,to] of [['requestJSON','requestBody'],['responseJSON','responseBody'],['exampleJSON','example']]){
+        if(params[key]!==undefined){params[to]=JSON.parse(params[key]);AutomationData.infer(params[to]);delete params[key];}
+      }
+      if(params.members)params.members=params.members.map(m=>{
+        if(m.valueJSON===undefined)return m;
+        const {valueJSON,...rest}=m;const value=JSON.parse(valueJSON);AutomationData.infer(value);return {...rest,value};
+      });
       if(params.sources){
         requireUnique(refs,r=>r.slot,item.title);
         params.sources=Object.fromEntries(refs.map(r=>[r.slot,{node:r.node,key:r.key}]));
@@ -72,7 +81,11 @@ const StudioAssistantAutomation = (() => {
             const next={...rule};
             for(const side of ['left','right']){
               const ref=rule[side];
-              if(ref?.field&&ref.field!=='id')next[side]={field:field(cls,ref.field)};
+              if(ref?.field&&ref.field!=='id'){
+                const [base,...nested]=AutomationData.unpack(ref.field);
+                const key=base==='id'?'id':field(cls,base);
+                next[side]={field:nested.length?AutomationData.keyOf(key,nested):key};
+              }
             }
             return next;
           })};
@@ -114,15 +127,20 @@ const StudioAssistantAutomation = (() => {
       const definition = {...(original || {trigger:'Кнопка UI',roles:[]}),id:item.id,name:item.name,
         nodes:mergeById(original?.nodes || [],newNodes),
         edges:[...(original?.edges || []),...edges.filter(e => !known.has(edgeKey(e)))]};
+      if(item.inputs)definition.inputs=item.inputs.map(arg=>{
+        if(arg.exampleJSON===undefined)return arg;
+        const {exampleJSON,...rest}=arg;const result={...rest,example:JSON.parse(exampleJSON)};
+        AutomationData.declared(result);return result;
+      });
       if (item.inputClass) definition.inputClass = entity(item.inputClass).id;
       if (item.roles) definition.roles = item.roles.map(role);
-      for(const key of ['trigger','inputs','results','eventOp','periodMinutes'])if(Object.hasOwn(item,key))definition[key]=item[key];
+      for(const key of ['trigger','results','eventOp','periodMinutes'])if(Object.hasOwn(item,key))definition[key]=item[key];
       if(item.scheduleRole)definition.scheduleRole=role(item.scheduleRole);
       for (const e of definition.edges) {
         const from = definition.nodes.find(n => n.id === e.from);
         if (!from || !definition.nodes.some(n => n.id === e.to)) throw Error(item.name + ' · не найден блок связи ' + e.from + ' → ' + e.to);
         if(e.when==='error'&&from.onError==='catch')continue;
-        if (from.type === 'branch' ? !['yes','no'].includes(e.when) : (e.when || 'always') !== 'always')
+        if (from.type === 'branch' ? !['yes','no'].includes(e.when) : from.type==='switchValue' ? !['default',...(from.params.cases||[]).map(c=>c.id)].includes(e.when) : (e.when || 'always') !== 'always')
           throw Error(from.title + ' · проверьте выход ребра (' + e.when + ').');
       }
       proposeGraph('define_task','Задача',original,definition);

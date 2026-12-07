@@ -13,7 +13,7 @@ const sandbox = {
 };
 const context = vm.createContext(sandbox);
 context.window = context;
-for(const module of ['model','rules','object-store','tasklab','insights','page-sources','pages','airport-pages','airport-model']) {
+for(const module of ['model','rules','object-store','automation-data','tasklab','insights','page-sources','pages','airport-pages','airport-model']) {
   const filename = path.join(__dirname,'..','public',module+'.js');
   vm.runInContext(fs.readFileSync(filename,'utf8'),context,{filename});
 }

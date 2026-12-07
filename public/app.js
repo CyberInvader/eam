@@ -320,8 +320,7 @@ const app=createApp({
      const env=EAM.copy(this.installed),input={...this.visibleData(cls,row),...action.input,class_id:cls.id,record_id:row.id};
      if(this.m.task?.legacyDefinitions&&action.flowId==='create_work_order'&&cls.id==='RepairRequest')input.request_id=row.id;
      const result=this.launchTask(env,action.flowId,input);
-     if(result.ok||result.status==='waiting')this.p.envs[this.env]=env;
-     else if(result.run)this.installed.log.unshift({at:EAM.now(),text:result.message,taskRun:result.run});
+     if(result.run)this.p.envs[this.env]=env;
      done?.(result);this.notify(result.message);return
    }
    if(kind==='archive'){
@@ -441,12 +440,8 @@ const app=createApp({
    reader.onerror=()=>{if(this.installed===env&&this.record===row)this.error='Не удалось прочитать файл.'};reader.readAsDataURL(file);
  },
  archiveRecord(){
-   const row=this.record;if(!row||!this.c.softDelete||!this.perms.update)return;
-   for(const rel of this.m.relations.filter(rel=>rel.to===this.c.table)){
-     if(this.m.classes.some(c=>c.table===rel.from&&(this.installed.rows[c.id]||[]).some(r=>!r.deleted&&r.data[rel.field]===row.id))){
-       this.error='На запись ссылаются другие объекты.';return}
-   }
-   row.deleted=true;row.events.push('Перемещена в архив · '+this.role);ObjectStore.event(this.installed,this.c,row,'deleted',this.role);
+   const result=ObjectStore.archive(this.m,this.installed,this.c,this.role,this.record?.id);
+   if(!result.ok){this.error=result.message;return;}
    this.modal='';this.notify('Запись перемещена в архив');
  },
  restoreRecord(row){if(!this.perms.update||!this.c.softDelete||!row.deleted||!ObjectStore.canRead(this.m,this.c,this.role,{...row,deleted:false}))return;

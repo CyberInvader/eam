@@ -25,7 +25,7 @@ const AutomationRuntime = {
       if(!run)return invalid(404,'Запуск недоступен.');
       if(method==='GET'&&parts.length===2)return {status:200,body:{id:run.id,status:run.status,message:run.message,result:run.result}};
       if(method==='POST'&&parts.length===3&&parts[2]==='signal'){
-        const r=this.continueAutomation(run.id,body.nodeId,body.value||'Сигнал API');
+        const r=this.continueAutomation(run.id,body.nodeId,Object.hasOwn(body||{},'value')?body.value:'Сигнал API');
         return {status:r.run?200:422,body:{status:r.status,message:r.message}};
       }
       return invalid(404,'Неизвестная операция.');
@@ -62,8 +62,7 @@ const AutomationRuntime = {
       }
       const env=EAM.copy(this.installed);
       const reply=this.launchTask(env,flowId,input);
-      if(reply.ok||reply.status==='waiting')this.p.envs[this.env]=env;
-      else if(reply.run)this.installed.log.unshift({at:EAM.now(),text:reply.message,taskRun:reply.run});
+      if(reply.run)this.p.envs[this.env]=env;
       return reply;
     },
     continueAutomation(runId,nodeId,signal){
@@ -90,7 +89,7 @@ const AutomationRuntime = {
         const due=run.flow.nodes.find(n=>run.nodes[n.id].status==='waiting'&&run.nodes[n.id].dueAt<=now);
         if(due){this.continueAutomation(run.id,due.id,'Таймер');continue;}
         const node=run.flow.nodes.find(n=>run.nodes[n.id].status==='waiting'&&n.params.waitKind==='event'&&
-          (this.installed.outbox||[]).some(e=>e.type===n.params.eventType&&e.role===run.role&&!run.nodes[n.id].eventsBefore?.includes(e.id)));
+          (this.installed.outbox||[]).some(e=>e.type===n.params.eventType&&e.role===run.role&&(!n.params.sources?.eventRecord||e.object===run.nodes[n.id].eventRecord)&&!run.nodes[n.id].eventsBefore?.includes(e.id)));
         if(node)this.continueAutomation(run.id,node.id,'Событие '+node.params.eventType);
       }
       const scheduled=this.runnableAutomations.filter(f=>f.trigger==='Расписание'&&f.periodMinutes&&f.scheduleRole===this.role);
@@ -123,8 +122,9 @@ const AutomationRuntime = {
   }
 };
 const AutomationInbox={
+  components:{AutomationValue:window.AutomationValue},
   props:['flows','runs','rows','submit','resume','api','prefix'],
-  data(){return {selected:'',input:{},record:'',note:'',opened:'',signal:''};},
+  data(){return {selected:'',input:{},record:'',note:'',opened:'',signal:'',structuredSignals:{}};},
   computed:{
     manual(){return this.flows.filter(f=>['API','Кнопка UI'].includes(f.trigger));},
     flow(){return this.manual.find(f=>f.id===this.selected)||this.manual[0];}
@@ -133,27 +133,28 @@ const AutomationInbox={
   methods:{
     async start(){try{
       const input={...this.input};
+      for(const p of this.flow.inputs||[])if(['object','list'].includes(p.type)&&!Object.hasOwn(input,p.key)&&p.required)input[p.key]=p.example??(p.type==='list'?[]:{});
       for(const p of this.flow.inputs||[])if(Object.hasOwn(input,p.key)&&input[p.key]!==''){
-        if(p.type==='list')input[p.key]=JSON.parse(input[p.key]);
+        if(['list','object'].includes(p.type)&&typeof input[p.key]==='string')input[p.key]=JSON.parse(input[p.key]);
         if(p.type==='number')input[p.key]=Number(input[p.key]);
       }
       if(this.record)input.record_id=this.record;
       const r=this.flow.trigger==='API'?await this.api(this.flow.id,input):this.submit(this.flow.id,input,this.flow.trigger);
       this.note=r.message;this.opened=r.run?.id||r.runId||'';
     }catch(e){this.note=e.message;}},
-    finish(run,n){const r=this.resume(run.id,n.id,this.signal||'Подтверждено');this.note=r.message;this.signal='';}
+    finish(run,n){const id=run.id+'/'+n.id;const value=n.params.example!==undefined?(Object.hasOwn(this.structuredSignals,id)?this.structuredSignals[id]:n.params.example):this.signal||'Подтверждено';const r=this.resume(run.id,n.id,value);this.note=r.message;this.signal='';}
   },
   template:`<details class="panel au-inbox"><summary>Автоматизация · мои запуски ({{runs.length}})</summary>
     <div v-if="manual.length" class="au-launch"><label>Сценарий<select  :value="flow?.id" @change="selected=$event.target.value"><option v-for="f in manual" :value="f.id">{{f.name}}</option></select></label>
       <template v-if="flow"><label v-if="flow.inputClass">Входная запись<select v-model="record"><option value="">Выберите запись</option><option v-for="r in rows[flow.inputClass]" :value="r.id">{{r.id}}</option></select></label>
         <label v-for="p in flow.inputs">{{p.label}}<select v-if="p.type==='bool'" v-model="input[p.key]"><option :value="true">Да</option><option :value="false">Нет</option></select>
-          <input v-else :type="p.type==='number'?'number':p.type==='date'?'date':'text'" v-model="input[p.key]" :placeholder="p.type==='list'?'JSON-массив':''"></label>
+          <automation-value v-else-if="['object','list'].includes(p.type)" :fixed="true" :value="input[p.key]??p.example??(p.type==='list'?[]:{})" @change="input[p.key]=$event"></automation-value><input v-else :type="p.type==='number'?'number':p.type==='date'?'date':'text'" v-model="input[p.key]" :placeholder="p.type==='list'?'JSON-массив':p.type==='object'?'JSON-объект':''"></label>
         <code v-if="flow.trigger==='API'">POST {{prefix}}tasks/{{flow.id}}/runs</code><button class="primary" @click="start">{{flow.trigger==='API'?'Выполнить запрос API стенда':'Запустить сценарий'}}</button>
       </template></div><p role="status" v-if="note">{{note}}</p>
     <p v-if="!runs.length" class="sub">В этом окружении ещё нет ваших запусков.</p>
     <div v-for="entry in runs" class="au-run"><button class="tl-step" @click="opened=opened===entry.taskRun.id?'':entry.taskRun.id"><b>{{entry.taskRun.flow.name}}</b><span>{{({done:'Завершён',failed:'Ошибка',waiting:'Ожидает',running:'В работе'})[entry.taskRun.status]}} · {{entry.at}}</span></button>
       <template v-if="opened===entry.taskRun.id"><div v-for="n in entry.taskRun.flow.nodes"><template v-if="entry.taskRun.nodes[n.id].status==='waiting'"><b>{{n.title}}</b><small v-if="entry.taskRun.nodes[n.id].waitingFor"> · ожидает вложенный сценарий</small>
-        <template v-if="!entry.taskRun.nodes[n.id].waitingFor&&!entry.taskRun.nodes[n.id].dueAt&&n.params.waitKind!=='event'"><label>Ответ<input v-model="signal"></label><button class="plain" @click="finish(entry.taskRun,n)">Подать сигнал</button></template></template>
+        <template v-if="!entry.taskRun.nodes[n.id].waitingFor&&!entry.taskRun.nodes[n.id].dueAt&&n.params.waitKind!=='event'"><div v-if="n.params.example!==undefined"><b>Ответ</b><automation-value :value="Object.hasOwn(structuredSignals,entry.taskRun.id+'/'+n.id)?structuredSignals[entry.taskRun.id+'/'+n.id]:n.params.example" :fixed="true" @change="v=>structuredSignals[entry.taskRun.id+'/'+n.id]=v"></automation-value></div><label v-else>Ответ<input v-model="signal"></label><button class="plain" @click="finish(entry.taskRun,n)">Подать сигнал</button></template></template>
         <p v-if="entry.taskRun.nodes[n.id].output?.notification">{{entry.taskRun.nodes[n.id].output.recipient}} · {{entry.taskRun.nodes[n.id].output.notification}} {{entry.taskRun.nodes[n.id].output.link}}</p></div>
         <details v-if="entry.taskRun.result"><summary>Результат сценария</summary><pre>{{JSON.stringify(entry.taskRun.result,null,2)}}</pre></details><p v-if="entry.taskRun.message">{{entry.taskRun.message}}</p></template></div></details>`
 };

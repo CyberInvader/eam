@@ -9,7 +9,7 @@ const dist = path.join(__dirname, '..', 'public');
 const sandbox = { crypto: webcrypto, structuredClone, console };
 const context = vm.createContext(sandbox);
 context.window = context;
-for (const name of ['model', 'rules', 'object-store', 'tasklab', 'insights', 'page-sources', 'pages']) {
+for (const name of ['model', 'rules', 'object-store', 'automation-data','tasklab', 'insights', 'page-sources', 'pages']) {
   vm.runInContext(fs.readFileSync(path.join(dist, name+'.js'), 'utf8'), context, { filename: name+'.js' });
 }
 const { EAM, Pages, PageSources } = vm.runInContext('({EAM,Pages,PageSources})', context);
