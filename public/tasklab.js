@@ -5,11 +5,11 @@
     input: ['Вход', 'Параметры запуска'], lookup: ['Найти заявку', 'Заявка по идентификатору'],
     order: ['Создать наряд', 'Наряд по заявке'],
     boLookup:['Прочитать запись','Чтение класса по ID'],boCreate:['Создать запись','Запись выбранного класса'],boUpdate:['Изменить запись','Обновление по ID'], branch: ['Условие', 'Две ветки по значению'],
-    transform: ['Маппинг', 'Копирование поля контекста'], wait: ['Ожидание', 'Сигнал человека'],
+    boQuery:['Найти записи','Выборка списка бизнес-объектов'], transition:['Переход процесса','Выполнить переход для записи'], transform: ['Преобразовать значение', 'Копирование поля контекста'], wait: ['Ожидание', 'Сигнал человека'],
     join: ['Объединение', 'Встреча активных веток'], notify: ['Уведомление', 'Локальный журнал'],
     connector: ['Коннектор', 'Смоделированный ответ системы'], http:['HTTP','Фикстура ответа API'],
     sql:['SQL','Профиль чтения'], script:['Script','Предустановленное преобразование'],
-    map:['Map','Итерация по списку'],subtask:['Подзадача','Вложенный граф']
+    map:['Для каждого элемента','Итерация по списку'],subtask:['Вызвать сценарий','Вложенный граф']
   };
   const statusText = {pending:'Ожидает',ready:'Готов',done:'Готово',waiting:'Ждёт сигнал',skipped:'Пропущен',failed:'Ошибка',running:'Выполняется'};
   const copy = value => JSON.parse(JSON.stringify(value));
@@ -32,17 +32,182 @@
   function blockFields(model,cls) {
     return cls?.attrs.map(a=>({...model.tables.find(t=>t.id===cls.table)?.fields.find(f=>f.id===a.field),id:a.field,label:a.label}))||[];
   }
+  const parameterTypes = {string:'Текст',number:'Число',bool:'Да / нет',date:'Дата',list:'Список'};
+  const triggers = ['Кнопка UI','Переход процесса','Событие БО','Расписание','API'];
+  const port = (key,label,type='string',target='') => ({key,label,type,target});
+  function fieldPort(model,cls,f,key=f.id){
+    const relation=model.relations?.find(r=>r.from===cls?.table && r.field===f.id);
+    const linked=model.classes.find(c=>c.table===relation?.to);
+    return port(key,f.label,linked?'ref':f.type==='decimal'?'number':f.type||'string',linked?.id);
+  }
+  function outputs(model,flow,n){
+    const p=n.params, cls=model.classes.find(c=>c.id===(n.type==='input'?flow.inputClass:p.classId));
+    const fields=blockFields(model,cls).map(f=>fieldPort(model,cls,f));
+    if(n.type==='input'){
+      const declared=(flow.inputs||[]).map(i=>port(i.key,i.label,i.type));
+      return [...(cls?[port('record_id','Входная запись','ref',cls.id),port('class_id','Класс записи'),...fields]:[]),...declared];
+    }
+    if(['boCreate','boUpdate','boLookup'].includes(n.type))
+      return [port('id',cls?.name||'Запись','ref',cls?.id),...(n.type==='boLookup'?fields.map(f=>({...f,key:'attr.'+f.key})):[])];
+    if(n.type==='boQuery')return [port('items','Найденные записи','list',cls?.id),port('count','Количество','number')];
+    if(n.type==='transform'){
+      const src=p.sources?.value;
+      // Follow only earlier nodes in the DAG; an invalid self-reference is rejected in validation.
+      const levels=ranks(flow),producer=src&&flow.nodes.find(other=>other.id===src.node&&levels.get(other.id)<levels.get(n.id));
+      const original=producer&&outputs(model,flow,producer).find(o=>o.key===src.key);
+      return [port('value','Результат',original?.type||p.valueType||'any',original?.target||p.valueClass)];
+    }
+    return ({
+      branch:[port('branch','Ветка')], notify:[port('notification','Сообщение'),port('recipient','Получатель'),port('link','Ссылка','any')],
+      wait:[port('signal','Сигнал')], join:[port('joined','Завершено','bool')],
+      map:[port('items','Результаты','list'),port('count','Количество','number')],
+      subtask:[port('subRun','Запуск')],script:[port('result','Результат','any')],
+      sql:[port('count','Количество','number'),port('items','Строки','list')],
+      http:[port('response','HTTP-статус','number')],connector:[port('response','Код ответа','number')],
+      transition:[port('state','Состояние')],lookup:[port('request_id','Заявка','ref','RepairRequest')],
+      order:[port('order_id','Наряд','ref','WorkOrder')]
+    })[n.type]||[];
+  }
+  // A node may run after any active incoming edge. Intersect guarantees at alternatives.
+  // Always-edges also prove that a parallel ancestor must have completed at a join.
+  function guaranteesByNode(flow){
+    const order=[...ranks(flow)].sort((a,b)=>a[1]-b[1]).map(([k])=>k);
+    const inbound=new Map(flow.nodes.map(n=>[n.id,[]]));
+    const byId=new Map(flow.nodes.map(n=>[n.id,n]));
+    for(const edge of flow.edges)inbound.get(edge.to)?.push(edge);
+    const guarantees=new Map(),ancestry=new Map();
+    for(const key of order){
+      const parents=inbound.get(key);
+      const paths=parents.map(e=>new Set([e.from,...(guarantees.get(e.from)||[])]));
+      const ancestors=new Set(parents.flatMap(e=>[e.from,...(ancestry.get(e.from)||[])]));
+      const sure=new Set([...(paths[0]||[])].filter(k=>paths.every(s=>s.has(k))));
+      if(parents.length>1)for(const prior of order){
+        if(!ancestors.has(prior)||sure.has(prior))continue;
+        if(inbound.get(prior).some(e=>e.when==='always'&&sure.has(e.from)&&byId.get(e.from)?.onError!=='catch'))sure.add(prior);
+      }
+      guarantees.set(key,sure);ancestry.set(key,ancestors);
+    }
+    return guarantees;
+  }
+  function available(model,flow,id,graph=guaranteesByNode(flow)){
+    const sure=graph.get(id)||new Set();
+    return flow.nodes.filter(n=>sure.has(n.id)&&!['continue','catch'].includes(n.onError)).flatMap(n=>
+      outputs(model,flow,n).map(p=>({...p,node:n.id,sourceTitle:n.title})));
+  }
+  function compatible(actual,wanted){
+    if(!wanted||wanted.type==='any')return true;
+    if(actual.type==='any')return false;
+    if(wanted.type==='string')return ['string','enum','text','date','datetime','ref'].includes(actual.type);
+    return actual.type===wanted.type&&(!wanted.target||actual.target===wanted.target);
+  }
+  function bindingSlots(model,n){
+    const p=n.params,cls=model.classes.find(c=>c.id===p.classId),slots={};
+    if(['boLookup','boUpdate','transition'].includes(n.type))slots.record=port('','Запись','ref',cls?.id);
+    if(['branch','transform','script'].includes(n.type))slots.value=port('','Значение','any');
+    if(n.type==='map')slots.value=port('','Список','list');
+    if(n.type==='notify'){
+      slots.message=port('','Текст сообщения');slots.recipient=port('','Получатель');slots.link=port('','Ссылка','any');
+    }
+    for(const b of p.bindings||[]){
+      const f=blockFields(model,cls).find(f=>f.id===b.field);
+      if(f)slots['field.'+b.field]=fieldPort(model,cls,f);
+    }
+    return slots;
+  }
+  function outputValue(run,source){
+    const producer=run.flow.nodes.find(n=>n.id===source.node),state=run.nodes[source.node];
+    if(!producer||state?.status!=='done')throw Error('Исходный шаг ещё не завершён.');
+    const p=producer.params;
+    let key=source.key;
+    if(['boLookup','boCreate','boUpdate'].includes(producer.type))key=key==='id'?p.output:p.output+'_'+key.slice(5);
+    if(producer.type==='transform')key=p.target;
+    if(!Object.hasOwn(state.output||{},key)||state.output[key]===undefined)
+      throw Error('Шаг «'+producer.title+'» не вернул выбранное значение.');
+    return state.output[key];
+  }
+  function valueFor(run,n,slot,fallback){
+    const src=n.params.sources?.[slot];
+    return src?outputValue(run,src):fallback;
+  }
+  function finalPorts(model,flow){
+    const terminal=flow.nodes.filter(n=>!flow.edges.some(e=>e.from===n.id));
+    // Model the end of the run as one implicit merge. Branch-only values stay scoped.
+    let id='__end';while(flow.nodes.some(n=>n.id===id))id+='_';
+    const graph={...flow,nodes:[...flow.nodes,node(id,'join','Завершение')],edges:[...flow.edges,...terminal.map(n=>edge(n.id,id))]};
+    return available(model,graph,id);
+  }
+  function finishResult(run){
+    if(run.status!=='done')return;
+    if(run.flow.results?.length){
+      run.result=Object.fromEntries(run.flow.results.map(r=>[r.label,outputValue(run,r)]));
+    }else{
+      const last=run.flow.nodes.filter(n=>run.nodes[n.id].status==='done'&&!run.flow.edges.some(e=>e.from===n.id));
+      run.result=Object.fromEntries(last.map(n=>[n.id,run.nodes[n.id].output]));
+    }
+  }
+  function checkDefinition(flow,model){
+    const seen=new Set();let graph;
+    for(const arg of flow.inputs||[]){
+      if(!contextName(arg.key)||seen.has(arg.key)||!Object.hasOwn(parameterTypes,arg.type)||!arg.label?.trim())return 'Проверьте имена и типы входных параметров.';
+      seen.add(arg.key);
+    }
+    if(flow.inputClass){
+      const cls=model.classes.find(c=>c.id===flow.inputClass);
+      if(['record_id','class_id',...blockFields(model,cls).map(f=>f.id)].some(k=>seen.has(k)))return 'Имя параметра уже используется входной записью.';
+    }
+    if(flow.trigger==='Событие БО'&&flow.eventOp && !flow.inputClass)return 'Для события выберите входной бизнес-объект.';
+    if(flow.periodMinutes!=null&&(!Number.isInteger(flow.periodMinutes)||flow.periodMinutes<1||flow.periodMinutes>525600))return 'Интервал расписания — от 1 до 525600 минут.';
+    if(flow.periodMinutes&&(!flow.scheduleRole||!(model.roles||EAM.roles).includes(flow.scheduleRole)))return 'Для расписания выберите роль приложения.';
+    if(flow.periodMinutes&&flow.roles?.length&&!flow.roles.includes(flow.scheduleRole))return 'Роли расписания требуется право запуска.';
+    if(flow.trigger==='Расписание'&&flow.periodMinutes&&(flow.inputClass||flow.inputs?.some(p=>p.required)))return 'Для автоматического расписания используйте сценарий без обязательного входа.';
+    if(flow.trigger==='Событие БО'&&flow.eventOp&&!['created','updated','transitioned'].includes(flow.eventOp))return 'Неизвестное событие бизнес-объекта.';
+    for(const n of flow.nodes){
+      if(n.type==='wait'&&n.params.waitKind==='event'&&!/^bo\.[^.]+\.(created|updated|transitioned)$/.test(n.params.eventType||''))return n.title+' · выберите событие ожидания.';
+      if(n.type==='wait'&&n.params.waitKind==='timer'&&!(Number(n.params.seconds)>0))return n.title+' · задайте положительное время ожидания.';
+      const refs=Object.entries(n.params.sources||{});if(!refs.length)continue;
+      graph??=guaranteesByNode(flow);
+      const choices=available(model,flow,n.id,graph),slots=bindingSlots(model,n);
+      for(const [slot,ref] of refs){
+        const actual=choices.find(p=>p.node===ref?.node&&p.key===ref?.key);
+        if(!slots[slot]||!actual||!compatible(actual,slots[slot]))return n.title+' · источник «'+(slots[slot]?.label||slot)+'» недоступен на каждом пути или имеет несовместимый тип.';
+      }
+    }
+    if(flow.results?.length){
+      const options=finalPorts(model,flow),names=new Set();
+      for(const r of flow.results){
+        if(!r.label?.trim()||names.has(r.label)||!options.some(o=>o.node===r.node&&o.key===r.key))return 'Результат сценария: выберите доступное поле и уникальное название.';
+        names.add(r.label);
+      }
+    }
+    return '';
+  }
+  function checkInput(flow,input){
+    if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Вход должен быть объектом.');
+    for(const p of flow.inputs||[]){
+      const v=input[p.key];
+      if(v==null||v===''){if(p.required)throw Error('Заполните параметр «'+p.label+'».');continue;}
+      const valid={list:Array.isArray(v),bool:typeof v==='boolean',number:Number.isFinite(v),string:typeof v==='string',date:typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)};
+      if(!valid[p.type])throw Error('Неверный тип параметра «'+p.label+'».');
+    }
+  }
   function blockIssue(model,block) {
+    if(['boQuery','transition'].includes(block.type)){
+      const p=block.params,cls=model.classes.find(c=>c.id===p.classId);
+      if(!cls)return 'Выберите бизнес-объект.';
+      if(block.type==='transition'&&!model.workflows?.find(w=>w.classId===cls.id)?.transitions.some(t=>t.id===p.transitionId))return 'Выберите переход процесса.';
+      if(block.type==='boQuery'&&p.where){try{Rules.inspect(p.where);}catch(e){return e.message;}}
+      return '';
+    }
     if(!['boLookup','boCreate','boUpdate'].includes(block.type))return '';
     const p=block.params,cls=model.classes.find(c=>c.id===p.classId);
     if(!cls)return 'Выберите класс записи.';
-    if(!contextName(p.output)||block.type!=='boCreate'&&!contextName(p.recordKey))return 'Задайте ключ контекста для ID записи.';
+    if(!contextName(p.output)||block.type!=='boCreate'&&!p.sources?.record&&!contextName(p.recordKey))return 'Задайте ключ контекста для ID записи.';
     if(block.type==='boLookup')return '';
     const fields=blockFields(model,cls),seen=new Set();
     if(!Array.isArray(p.bindings)||!p.bindings.length)return 'Добавьте поля для записи.';
     for(const b of p.bindings){
       if(!fields.some(f=>f.id===b.field)||seen.has(b.field))return 'Выберите разные поля целевого класса.';
-      if(!['input','literal'].includes(b.kind)||b.kind==='input'&&!contextName(b.value))return 'Проверьте источник значения поля.';
+      if(!p.sources?.['field.'+b.field]&&(!['input','literal'].includes(b.kind)||b.kind==='input'&&!contextName(b.value)))return 'Проверьте источник значения поля.';
       seen.add(b.field);
     }
     return '';
@@ -63,8 +228,13 @@
     return levels;
   }
   function validateFlow(flow,model) {
-    if(!flow.name.trim()) return 'Введите название задачи.';
+    if(!flow||!Array.isArray(flow.nodes)||!Array.isArray(flow.edges))return 'Нужны шаги и связи сценария.';
+    if(flow.nodes.length>256||flow.edges.length>1024)return 'Лимит стенда — 256 шагов и 1024 связи.';
+    if(flow.nodes.some(n=>!n?.id||!n.type||!n.params||typeof n.params!=='object')||flow.edges.some(e=>!e?.from||!e.to))return 'Проверьте определения шагов и связей.';
+    if(!flow.name?.trim()) return 'Введите название задачи.';
     const ids = new Set(flow.nodes.map(n=>n.id));
+    if(ids.size!==flow.nodes.length)return 'Идентификаторы шагов повторяются.';
+    if(flow.edges.some(e=>!ids.has(e.from)||!ids.has(e.to)))return 'Связь указывает на отсутствующий блок.';
     const roots = flow.nodes.filter(n=>!flow.edges.some(e=>e.to===n.id));
     if(roots.length!==1||roots[0].type!=='input'||flow.nodes.filter(n=>n.type==='input').length!==1)
       return 'Граф должен начинаться одним блоком «Вход». Соедините все блоки.';
@@ -78,25 +248,50 @@
         const issue=blockIssue(model,n);if(issue)return n.title+': '+issue;
       }
       if(n.type==='branch'&&n.params.expression){try{Rules.inspect(n.params.expression);}catch(e){return n.title+': '+e.message;}}
-      if(!n.title.trim())return 'У блока '+n.id+' нет названия.';
+      if(!n.title?.trim())return 'У блока '+n.id+' нет названия.';
       if(n.type==='subtask'&&!n.params.flowId)return 'Выберите вложенную задачу.';
+      if(model&&['subtask','map'].includes(n.type)&&n.params.flowId){
+        const walk=(id,path)=>{
+          if(path.includes(id)||path.length>=5)return 'Недопустимая вложенность сценариев.';
+          const child=flows(model).find(f=>f.id===id);if(!child)return 'Не найдена задача «'+id+'».';
+          for(const step of child.nodes||[])if(['map','subtask'].includes(step.type)&&step.params?.flowId){
+            const error=walk(step.params.flowId,[...path,id]);if(error)return error;
+          }
+          return '';
+        };
+        const error=walk(n.params.flowId,[flow.id]);if(error)return error;
+      }
       if(!Object.hasOwn(types,n.type))return 'Неизвестный тип блока '+n.id;
       if(n.type==='branch' && (!flow.edges.some(e=>e.from===n.id&&e.when==='yes')||!flow.edges.some(e=>e.from===n.id&&e.when==='no')))
         return 'Свяжите выходы «Да» и «Нет» блока «'+n.title+'».';
     }
-    return '';
+    for(const e of flow.edges){
+      const from=flow.nodes.find(n=>n.id===e.from);
+      if(e.when==='error'&&from.onError==='catch')continue;
+      if(!(from.type==='branch'?['yes','no']:['always']).includes(e.when||'always'))return 'Недопустимый выход блока «'+from.title+'».';
+    }
+    if(flow.nodes.some(n=>n.onError==='catch'&&!flow.edges.some(e=>e.from===n.id&&e.when==='error')))return 'Подключите выход «Ошибка».';
+    return model?checkDefinition(flow,model):'';
   }
   function validate(model) {
-    return flows(model).flatMap((f,i)=>{const message=validateFlow(f,model);return message?[{path:'/task/flows/'+i,message}]:[];});
+    const defs=flows(model);
+    if(!Array.isArray(defs)||new Set(defs.map(f=>f?.id)).size!==defs.length)return [{path:'/task/flows',message:'Сценариям нужны уникальные идентификаторы.'}];
+    return defs.flatMap((f,i)=>{const message=validateFlow(f,model);return message?[{path:'/task/flows/'+i,message}]:[];});
+  }
+  function revision(flow){
+    let hash=2166136261;
+    for(const char of JSON.stringify(flow))hash=Math.imul(hash^char.charCodeAt(0),16777619);
+    return (hash>>>0).toString(16).padStart(8,'0');
   }
   function begin({model,role,env,flowId='create_work_order',input={},commitOrder,commitRecord}) {
     const f=flows(model).find(x=>x.id===flowId);
     if(!f)throw Error('Задача не найдена.');
     if((!generic(model)||model.task?.legacyDefinitions)&&f.id==='create_work_order'&&!model.task.enabled)throw Error('Автоматическое создание наряда отключено.');
     if(f.roles?.length&&!f.roles.includes(role))throw Error('Этой роли недоступен запуск задачи.');
+    checkInput(f,input);
     if(f.inputClass&&f.inputClass!==input.class_id)throw Error('Для задачи требуется запись класса '+f.inputClass+'.');
     const issue=validateFlow(f,model);if(issue)throw Error(issue);
-    return {id:crypto.randomUUID(),flow:copy(f),role,env,dry:!commitOrder&&!commitRecord,input:copy(input),context:copy(input),status:'running',message:'',
+    return {id:crypto.randomUUID(),revision:revision(f),flow:copy(f),role,env,dry:!commitOrder&&!commitRecord,input:copy(input),context:copy(input),status:'running',message:'',
       nodes:Object.fromEntries(f.nodes.map(n=>[n.id,{status:n.type==='input'?'ready':'pending',attempts:0}])),at:new Date().toISOString()};
   }
   function refresh(run) {
@@ -107,14 +302,78 @@
         const state=run.nodes[n.id];if(state.status!=='pending')continue;
         const deps=run.flow.edges.filter(e=>e.to===n.id);
         if(deps.some(e=>!['done','skipped'].includes(run.nodes[e.from].status)))continue;
-        const used=deps.some(e=>run.nodes[e.from].status==='done'&&(e.when==='always'||e.when===run.nodes[e.from].output?.branch));
+        const used=deps.some(e=>{
+          const parent=run.nodes[e.from];if(parent.status!=='done')return false;
+          if(e.when==='error')return parent.caught;
+          return !parent.caught&&(e.when==='always'||e.when===parent.output?.branch);
+        });
         state.status=used?'ready':'skipped';progress=true;
       }
     } while(progress);
     const states=Object.values(run.nodes);
     if(states.some(s=>s.status==='ready'))run.status='running';
     else if(states.some(s=>s.status==='waiting'))run.status='waiting';
-    else run.status='done';
+    else {run.status='done';
+      try{finishResult(run);}catch(error){run.status='failed';run.message='Результат сценария: '+error.message;}
+    }
+  }
+  function projectedRows(model,env,cls,role){
+    if(!cls?.perms?.[role]?.read)throw Error('Нет права чтения бизнес-объекта.');
+    return (env.rows[cls.id]||[]).filter(row=>ObjectStore.canRead(model,cls,role,row))
+      .map(row=>({...ObjectStore.project(model,cls,row,role),id:row.id}));
+  }
+  function runChild(id,input,run,options){
+    const chain=options.chain||[run.flow.id];
+    if(chain.length>=5||chain.includes(id))throw Error('Обнаружена рекурсия или достигнут лимит глубины.');
+    const result=runTask({...options,flowId:id,input,chain:[...chain,id]});
+    if(!result.ok&&result.status!=='waiting')throw Error(result.message);
+    return result.run;
+  }
+  function restrictedScript(code,value,input){
+    // Evaluate a bounded expression without giving scripts the browser's global object.
+    const match=/^\s*return\s+([\s\S]+?)\s*;?\s*$/.exec(code||'');
+    if(!match)throw Error('На стенде укажите одно выражение return.');
+    const chain=/^(value|input\.[A-Za-z][A-Za-z0-9_]*)(\s*(?:\.(?:trim|toUpperCase|toLowerCase)\(\)\s*)+)$/.exec(match[1]);
+    if(!chain)return Rules.evaluate(match[1],{value,input});
+    let result=Rules.evaluate(chain[1],{value,input});
+    for(const method of chain[2].matchAll(/\.(trim|toUpperCase|toLowerCase)\(\)/g)){
+      if(typeof result!=='string')throw Error('Строковый метод требует текст.');
+      result=String.prototype[method[1]].call(result);
+    }
+    return result;
+  }
+  function selectRows(p,rows,input,cls){
+    if(!p.query)return null;
+    const sql=/^\s*SELECT\s+(COUNT\s*\(\s*\*\s*\)|\*|[\w, ]+?)\s+FROM\s+([A-Za-z][\w]*)\s*(?:WHERE\s+(\w+)\s*=\s*:(\w+)\s*)?(?:LIMIT\s+(\d+))?\s*;?\s*$/i.exec(p.query);
+    if(!sql||sql[2]!==cls.id)throw Error('Используйте SELECT из выбранного БО, WHERE поле = :параметр и LIMIT.');
+    const keys=new Set(['id',...cls.attrs.map(a=>a.field)]);
+    const columns=sql[1].split(',').map(k=>k.trim()),count=/^COUNT\s*\(/i.test(sql[1]);
+    if((sql[3]&&!keys.has(sql[3]))||(!count&&columns[0]!=='*'&&columns.some(k=>!keys.has(k))))throw Error('В запросе указано неизвестное поле.');
+    if(sql[4]&&!Object.hasOwn(input,sql[4]))throw Error('Передайте параметр «'+sql[4]+'».');
+    const matches=sql[3]?rows.filter(r=>Object.hasOwn(r,sql[3])&&r[sql[3]]===input[sql[4]]):rows;
+    const limit=Math.min(100,Number(sql[5]||p.limit)||100);
+    const items=count?[]:matches.slice(0,limit).map(r=>columns[0]==='*'?r:Object.fromEntries(columns.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]])));
+    return {count:matches.length,items,source:cls.id,query:p.query};
+  }
+  const demoConnections=[{id:'example',label:'HTTP-стенд',host:'api.example.test',credential:''}];
+  function testHttp(p,attempt,connections){
+    let url;
+    if(p.url){
+      try{url=new URL(p.url);}catch{throw Error('Укажите HTTPS-адрес запроса.');}
+      const connection=(connections||demoConnections).find(c=>c.id===(p.connectionId||'example'));
+      if(url.protocol!=='https:'||url.username||url.password||!connection||url.host!==connection.host)
+        throw Error('Адрес вне разрешённого хоста.');
+    }
+    if(p.result==='error'||(p.result==='retry'&&attempt===1))throw Error('Демо-коннектор вернул таймаут.');
+    return {connector:url?.host||p.system||'ERP',method:p.method||'GET',response:200,simulated:true};
+  }
+  function lookupRows(n,run,options){
+    const p=n.params,cls=options.model.classes.find(c=>c.id===p.classId);
+    if(options.allowClass?.(cls)===false)throw Error('Бизнес-объект недоступен.');
+    const limit=Math.min(10000,Math.max(1,Number(p.limit)||100));
+    const rows=projectedRows(options.model,options.taskEnv||options,cls,run.role);
+    const selected=p.where?rows.filter(row=>Rules.evaluate(p.where,{...row,bo:row,input:run.input})===true):rows;
+    return {items:selected.slice(0,limit).map(r=>r.id),count:Math.min(limit,selected.length)};
   }
   function execute(n,run,options) {
     const {rows,model,role,commitOrder}=options,ctx=run.context,p=n.params;
@@ -126,12 +385,24 @@
     };
     switch(n.type) {
       case 'input': return copy(run.input);
+      case 'boQuery': return lookupRows(n,run,options);
+      case 'transition': {
+        const cls=model.classes.find(c=>c.id===p.classId),env=options.taskEnv;
+        const id=valueFor(run,n,'record',ctx[p.recordKey||'record_id']);
+        const result=WorkflowEngine.run(model,env,cls,id,role,p.transitionId,{
+          operationId:run.id+'/'+n.id,allowClass:options.allowClass,feature:options.feature,
+          launchTask:(staged,child,input)=>runTask({...options,taskEnv:staged,rows:staged.rows,log:staged.log,
+            commitRecord:(classId,values,id)=>ObjectStore.write(model,staged,model.classes.find(c=>c.id===classId),role,values,id),
+            commitOrder:undefined,chain:[...(options.chain||[run.flow.id]),child],flowId:child,input})});
+        if(!result.ok)throw Error(result.message);
+        return {state:result.state};
+      }
       case 'boLookup':
       case 'boCreate':
       case 'boUpdate': {
         const cls=model.classes.find(c=>c.id===p.classId);
-        if(!cls?.perms?.[role]?.read)throw Error('Нет права чтения класса.');
-        const recordId=n.type==='boCreate'?'':ctx[p.recordKey];
+        if(!cls?.perms?.[role]?.read||options.allowClass?.(cls)===false)throw Error('Нет права чтения класса.');
+        const recordId=n.type==='boCreate'?'':valueFor(run,n,'record',ctx[p.recordKey]);
         if(n.type!=='boCreate'&&!recordId)throw Error('Отсутствует ID в поле '+p.recordKey+'.');
         if(n.type==='boLookup'){
           const records=options.taskEnv?.rows||rows;
@@ -142,9 +413,9 @@
         }
         const values={};
         for(const b of p.bindings){
-          if(b.kind==='input'&&!Object.hasOwn(ctx,b.value))throw Error('Во входе отсутствует поле '+b.value+'.');
+          if(!p.sources?.['field.'+b.field]&&b.kind==='input'&&!Object.hasOwn(ctx,b.value))throw Error('Во входе отсутствует поле '+b.value+'.');
           const f=blockFields(model,cls).find(f=>f.id===b.field);
-          const value=b.kind==='input'?ctx[b.value]:b.value;
+          const value=valueFor(run,n,'field.'+b.field,b.kind==='input'?ctx[b.value]:b.value);
           values[b.field]=b.kind==='literal'&&f?.type==='bool'&&['true','false'].includes(value)?value==='true':value;
         }
         const result=options.commitRecord?options.commitRecord(cls.id,values,recordId):
@@ -166,68 +437,109 @@
         return {order_id:result.id,simulated:!commitOrder};
       }
       case 'branch': {
-        const yes=p.expression?Rules.evaluate(p.expression,{...ctx,input:run.input,user:{role}}):String(ctx[p.field])===String(p.equals);
+        const yes=p.expression?Rules.evaluate(p.expression,{...ctx,input:run.input,user:{role}}):String(valueFor(run,n,'value',ctx[p.field]))===String(p.equals);
         if(typeof yes!=='boolean')throw Error('Условие должно вернуть true или false.');
         return {branch:yes?'yes':'no'};
       }
       case 'map': {
-        const items=ctx[p.field||'items'];
-        if(!Array.isArray(items))throw Error('Ожидался список '+(p.field||'items')+'.');
-        if(items.length>10000)throw Error('Превышен лимит 10 000 элементов.');
-        return {count:items.length,items:items.map(value=>String(value).trim())};
+        const items=valueFor(run,n,'value',ctx[p.field||'items']);
+        if(!Array.isArray(items))throw Error('Ожидался список.');
+        const limit=Math.min(10000,Math.max(1,Number(p.limit)||10000));
+        if(items.length>limit)throw Error('Превышен лимит итераций: '+limit+'.');
+        const waiting=[];
+        const results=items.map((item,index)=>{
+          if(!p.flowId)return p.operation==='identity'?item:String(item).trim();
+          const child=flows(model).find(f=>f.id===p.flowId);
+          const nested=runChild(p.flowId,{...run.input,item,index,...(child?.inputClass?{class_id:child.inputClass,record_id:item}:{})},run,options);
+          if(nested.status==='waiting')waiting.push(nested.id);
+          return nested.id;
+        });
+        if(waiting.length)run.nodes[n.id].waitingFor=waiting;
+        return {count:items.length,items:results};
       }
-      case 'script':
-        return {result:String(ctx[p.field||(generic(model)?'record_id':'request_id')]??'').toUpperCase(),runtime:'Локальный пресет upper'};
+      case 'script': {
+        const value=valueFor(run,n,'value',ctx[p.field||(generic(model)?'record_id':'request_id')]);
+        if(p.code)return {result:restrictedScript(p.code,value,run.input),runtime:'JS · выражение стенда'};
+        const op=p.operation||'upper';
+        const result=op==='lower'?String(value??'').toLowerCase():op==='trim'?String(value??'').trim():
+          op==='expression'?Rules.evaluate(p.expression,{value,input:run.input}):String(value??'').toUpperCase();
+        return {result,runtime:'Локальный вычислитель'};
+      }
       case 'sql': {
         const cls=model.classes.find(c=>c.id===(p.classId||(generic(model)?model.classes[0]?.id:'Equipment')));
-        if(!cls?.perms[role]?.read)throw Error('Нет доступа к выборке.');
-        return {count:(rows[cls.id]||[]).length,source:cls.id,query:'COUNT'};
+        if(options.allowClass?.(cls)===false)throw Error('Бизнес-объект недоступен.');
+        const rows=projectedRows(model,options.taskEnv||options,cls,role);
+        const query=selectRows(p,rows,run.input,cls);if(query)return query;
+        const selected=p.field?rows.filter(r=>Object.hasOwn(r,p.field)&&String(r[p.field])===String(p.equals)):rows;
+        return {count:selected.length,items:selected.slice(0,Math.min(100,Math.max(1,+p.limit||100))).map(r=>r.id),source:cls.id,query:p.field?'SELECT WHERE':'COUNT'};
       }
       case 'subtask': {
-        if(!p.flowId)throw Error('Выберите вложенную задачу.');
-        const chain=options.chain||[run.flow.id];
-        if(chain.length>=5||chain.includes(p.flowId))throw Error('Обнаружена рекурсия или достигнут лимит глубины.');
-        const result=runTask({...options,flowId:p.flowId,input:ctx,chain:[...chain,p.flowId]});
-        if(!result.ok)throw Error(result.message);
-        return {subtask:p.flowId,subRun:result.run.id};
+        const child=runChild(p.flowId,ctx,run,options);
+        if(child.status==='waiting')run.nodes[n.id].waitingFor=[child.id];
+        return {subtask:p.flowId,subRun:child.id};
       }
       case 'transform': {
-        if(!Object.hasOwn(ctx,p.field))throw Error('Поле '+p.field+' отсутствует во входе.');
+        if(!p.sources?.value&&!Object.hasOwn(ctx,p.field))throw Error('Поле '+p.field+' отсутствует во входе.');
         if(!/^[a-z][a-z0-9_]{0,39}$/i.test(p.target)||['constructor','prototype','__proto__'].includes(p.target))throw Error('Укажите допустимый код выходного поля.');
-        return {[p.target]:ctx[p.field]};
+        return {[p.target]:valueFor(run,n,'value',ctx[p.field])};
       }
       case 'join': return {joined:true};
       case 'wait': return {signal:'ожидается'};
-      case 'notify': return {notification:p.text||'Сообщение сформировано',delivery:'Локальный журнал'};
+      case 'notify': return {notification:valueFor(run,n,'message',p.text||'Сообщение сформировано'),
+        recipient:valueFor(run,n,'recipient',p.recipient||role),link:valueFor(run,n,'link',p.link||''),delivery:'Локальный журнал'};
       case 'http':
       case 'connector': {
-        if(p.result==='error'||(p.result==='retry'&&run.nodes[n.id].attempts===1))throw Error('Демо-коннектор вернул таймаут.');
-        return {connector:p.system||'ERP',response:200,simulated:true};
+        if(Number(p.latencyMs)>(n.timeoutSeconds||30)*1000)throw Error('Превышен таймаут запроса.');
+        return testHttp(p,run.nodes[n.id].attempts,options.connections);
       }
     }
+  }
+  function executeAtomic(n,run,options){
+    if(!['map','subtask','transition'].includes(n.type)||!options.taskEnv)return execute(n,run,options);
+    const env={rows:copy(options.taskEnv.rows),outbox:copy(options.taskEnv.outbox||[]),log:[...(options.taskEnv.log||[])]};
+    const nested={...options,rows:env.rows,taskEnv:env,log:env.log,commitOrder:undefined,
+      commitRecord:options.commitRecord?(id,data,key)=>ObjectStore.write(options.model,env,options.model.classes.find(c=>c.id===id),options.role,data,key):undefined};
+    const output=execute(n,run,nested);
+    for(const key of ['rows','log','outbox'])if(env[key])options.taskEnv[key]=env[key];
+    return output;
   }
   function step(run,options) {
     if(run.status!=='running')return;
     const n=run.flow.nodes.find(n=>run.nodes[n.id].status==='ready');
     if(!n){refresh(run);return;}
-    const s=run.nodes[n.id];s.attempts++;s.input=copy(run.context);
+    const s=run.nodes[n.id];s.attempts++;s.startedAt=new Date().toISOString();s.input=copy(run.context);
+    if(n.params.sources) for(const [slot,ref] of Object.entries(n.params.sources)){
+      try{(s.bindings??={})[slot]=copy(outputValue(run,ref));}catch{/* execution reports a missing value */}
+    }
     try {
-      s.output=execute(n,run,options);s.status=n.type==='wait'?'waiting':'done';
-      if(n.type!=='branch')Object.assign(run.context,s.output);
+      if(n.type==='wait'&&n.params.waitKind==='event')s.eventsBefore=(options.taskEnv?.outbox||[]).map(e=>e.id);
+      s.output=executeAtomic(n,run,options);s.status=n.type==='wait'||s.waitingFor?.length?'waiting':'done';
+      s.finishedAt=new Date().toISOString();delete s.message;
+      if(n.type==='wait'&&n.params.waitKind==='timer')s.dueAt=Date.now()+Math.max(1,Number(n.params.seconds)||1)*1000;
+      if(n.type!=='branch'&&!s.waitingFor)Object.assign(run.context,s.output);
     } catch(error) {
       s.message=error.message;
-      if(n.onError==='retry'&&s.attempts<=Math.min(5,Math.max(0,Number(n.retries)||0)))return;
-      if(n.onError==='continue'){s.status='done';s.output={error:s.message};}
+      if(n.onError==='retry'&&s.attempts<=Math.min(5,Math.max(0,Number(n.retries)||0))){
+        const delay=(n.backoffSeconds??1)*1000*2**(s.attempts-1);
+        (s.retryHistory??=[]).push({attempt:s.attempts,message:s.message,delayMs:delay});
+        if(!run.dry){s.status='waiting';s.retryAt=Date.now()+delay;s.dueAt=s.retryAt;refresh(run);}
+        return;
+      }
+      if(n.onError==='catch'){s.status='done';s.caught=true;s.output={error:s.message};}
+      else if(n.onError==='continue'){s.status='done';s.output={error:s.message};}
       else {s.status='failed';run.status='failed';run.message=s.message;return;}
     }
     refresh(run);
   }
-  function signal(run,nodeId) {
+  function signal(run,nodeId,value='получен') {
     const s=run.nodes[nodeId];if(!s||s.status!=='waiting')return;
-    s.status='done';s.output={signal:'получен'};run.context.signal='получен';refresh(run);
+    s.status='done';s.output={signal:value};run.context.signal=value;refresh(run);
   }
   function saveRun(run,log) {
     if(!Array.isArray(log))return;
+    // Keep active executions; expire completed traces after 30 days.
+    const cutoff=Date.now()-30*86400000;
+    for(let i=log.length-1;i>=0;i--){const r=log[i].taskRun;if(r&&['failed','done'].includes(r.status)&&Date.parse(r.at)<cutoff)log.splice(i,1);}
     const entry={text:run.flow.name+' · '+statusText[run.status],at:new Date().toLocaleString('ru-RU'),taskRun:copy(run)};
     const old=log.findIndex(l=>l.taskRun?.id===run.id);
     if(old===-1)log.unshift(entry);else log.splice(old,1,entry);
@@ -237,26 +549,60 @@
       if(!options.commitRecord&&!options.commitOrder&&!options.chain){
         options={...options,taskEnv:{rows:copy(options.taskEnv?.rows||options.rows||{}),log:[]}};
       }
+      if((options.chain?.length||0)>5||new Set(options.chain||[]).size!==(options.chain?.length||0))throw Error('Недопустимая вложенность сценариев.');
       const r=begin(options);
       while(r.status==='running')step(r,options);
-      saveRun(r,options.log);
+      saveRun(r,options.commitRecord&&options.taskEnv?options.taskEnv.log:options.log);
       return {ok:r.status==='done',status:r.status,message:r.message||(r.status==='waiting'?'Задача ожидает сигнал.':'Задача выполнена.'),run:r};
     } catch(e) {return {ok:false,status:'failed',message:e.message};}
   }
-  window.TaskRunner={run:runTask,validate,definitions:flows};
+  function continueRun(run,nodeId,value,options){
+    const state=run.nodes[nodeId];
+    if(!['waiting','running'].includes(run.status)||state?.status!=='waiting')return {ok:false,message:'Шаг уже завершён или ещё не ожидает сигнала.'};
+    if(state.waitingFor){
+      const children=state.waitingFor.map(id=>(options.taskEnv?.log||options.log||[]).find(e=>e.taskRun?.id===id)?.taskRun);
+      if(children.some(r=>!r||!['done','failed'].includes(r.status)))return {ok:false,message:'Сначала завершите вложенные запуски.'};
+      const failed=children.find(r=>r.status==='failed');
+      const node=run.flow.nodes.find(n=>n.id===nodeId);
+      delete state.waitingFor;
+      if(failed){
+        state.message=failed.message||'Ошибка вложенного запуска.';
+        if(node.onError==='continue'||node.onError==='catch'){state.status='done';state.caught=node.onError==='catch';state.output={error:state.message};refresh(run);}
+        else {state.status='failed';run.status='failed';run.message=state.message;}
+      }else{state.status='done';Object.assign(run.context,state.output);refresh(run);}
+    }
+    else if(state.dueAt&&state.dueAt>Date.now()&&!run.dry)return {ok:false,message:'Время ожидания ещё не истекло.'};
+    else if(state.retryAt){delete state.retryAt;delete state.dueAt;state.status='ready';run.status='running';}
+    else signal(run,nodeId,value);
+    while(run.status==='running')step(run,options);
+    saveRun(run,options.taskEnv?.log||options.log);
+    return {ok:run.status==='done',status:run.status,run,message:run.message||statusText[run.status]};
+  }
+  window.TaskRunner={run:runTask,continueRun,validate,definitions:flows,defaultConnections:demoConnections};
   window.TaskLab={
     components:{TaskCanvas:window.TaskCanvas},
-    props:['model','editable','rows','log','role','env'],
-    data(){return {flowId:'create_work_order',selected:'start',screen:'Граф',err:'',input:'',session:null,inspected:'',filter:'all',simulation:null,statusText};},
+    props:['model','editable','rows','log','role','env','connections'],emits:['preview','connections'],
+    data(){return {flowId:'create_work_order',selected:'start',screen:'Граф',err:'',input:'',session:null,inspected:'',filter:'all',query:'',simulation:null,connectionName:'',connectionHost:'',credentialAlias:'',statusText,triggers,parameterTypes};},
     computed:{
       generic(){return generic(this.model);},
       types(){return this.generic&&!this.model.task?.legacyDefinitions?Object.fromEntries(Object.entries(types).filter(([type])=>!['order','lookup'].includes(type))):types;},
       list(){return flows(this.model);},
+      profiles(){return this.connections||demoConnections;},
+      filteredFlows(){const q=this.query.trim().toLowerCase();return this.list.filter(f=>f.name.toLowerCase().includes(q));},
+      choices(){return available(this.model,this.flow,this.focused.id);},
+      resultChoices(){return finalPorts(this.model,this.flow);},
+      slots(){return bindingSlots(this.model,this.focused);},
+      outputLabels(){return Object.fromEntries(this.flow.nodes.map(n=>{
+        const ports=outputs(this.model,this.flow,n);return [n.id,ports[0]?.label||''];
+      }));},
+      directSlots(){return Object.fromEntries(Object.entries(this.slots).filter(([key])=>!key.startsWith('field.')));},
+      nodeOutputs(){return outputs(this.model,this.flow,this.focused);},
       classFields(){return blockFields(this.model,this.model.classes.find(c=>c.id===this.focused?.params.classId));},
       flow(){return this.list.find(f=>f.id===this.flowId)||this.list[0];},
       focused(){return this.flow.nodes.find(n=>n.id===this.selected)||this.flow.nodes[0];},
       issue(){return validateFlow(this.flow,this.model);},
       levels(){return ranks(this.flow);},
+      testValues(){try{return JSON.parse(this.input);}catch{return {};}},
       titleInput(){
         if(this.generic&&!this.model.task?.legacyDefinitions){
           const selected=this.model.classes.find(c=>c.id===this.flow?.inputClass);
@@ -273,23 +619,136 @@
     },
     methods:{
       clearRun(){this.simulation=null;this.session=null;this.err='';this.inspected='';this.input='';},
-      selectFlow(id){this.flowId=id;this.selected='start';this.clearRun();},
+      selectFlow(id){this.flowId=id;this.selected='start';this.clearRun();if(this.screen==='Прогон')this.input=this.sample();},
       selectNode(n){this.selected=n.id;this.err='';},
       edit(fn){if(!this.editable)return;const defs=copy(this.list);const f=defs.find(f=>f.id===this.flow.id);const n=f.nodes.find(n=>n.id===this.focused.id);fn(f,n);this.model.task??={};this.model.task.flows=defs;this.err='';},
       change(key,value){this.edit((f,n)=>{n[key]=value;});},
       param(key,value){this.edit((f,n)=>{n.params[key]=value;});},
       setRole(r,checked){this.edit(f=>{f.roles=checked?[...f.roles,r]:f.roles.filter(x=>x!==r);});},
       rolesForTask(){return this.model.roles||EAM.roles;},
-      setBlockClass(id){this.edit((f,n)=>{n.params.classId=id;n.params.bindings=[];});},
+      setBlockClass(id){this.edit((f,n)=>{n.params.classId=id;n.params.bindings=[];delete n.params.sources;delete n.params.transitionId;});},
+      addResult(text){
+        if(!text)return;
+        const [id,key]=JSON.parse(text),port=this.resultChoices.find(p=>p.node===id&&p.key===key);
+        if(!port)return;
+        this.edit(f=>{const list=f.results??=[];let label=port.label;
+          for(let i=2;list.some(r=>r.label===label);i++)label=port.label+' '+i;
+          list.push({label,node:id,key});
+        });
+      },
+      addConnection(){
+        const host=this.connectionHost.trim().toLowerCase(),label=this.connectionName.trim();
+        if(!label||!/^([a-z0-9-]+\.)+[a-z0-9-]+(:[0-9]{1,5})?$/.test(host)){this.err='Укажите имя и хост, например api.example.test.';return;}
+        if(this.profiles.some(c=>c.host===host)){this.err='Этот хост уже есть в окружении.';return;}
+        this.$emit('connections',[...this.profiles,{id:'http_'+crypto.randomUUID().slice(0,8),label,host,credential:this.credentialAlias.trim()}]);
+        this.connectionName='';this.connectionHost='';this.credentialAlias='';this.err='';
+      },
+      addInput(){
+        const used=new Set((this.flow.inputs||[]).map(p=>p.key));
+        let i=1;while(used.has('arg'+i))i++;
+        this.edit(f=>(f.inputs??=[]).push({key:'arg'+i,label:'Параметр '+i,type:'string',required:true}));
+      },
+      updateInput(index,key,value){this.edit(f=>{f.inputs[index][key]=value;});},
+      chooseSource(slot,text){
+        this.edit((f,n)=>{
+          const refs=n.params.sources??={};
+          if(!text){delete refs[slot];return;}
+          const [node,key]=JSON.parse(text);
+          refs[slot]={node,key};
+          if(n.type==='transform'&&slot==='value'){
+            const p=this.choices.find(v=>v.node===node&&v.key===key);
+            n.params.valueType=p.type;n.params.valueClass=p.target||'';
+          }
+        });
+      },
+      sourceValue(slot){
+        const s=this.focused.params.sources?.[slot];return s?JSON.stringify([s.node,s.key]):'';
+      },
+      setFieldSource(i,value){
+        const slot='field.'+this.focused.params.bindings[i].field;
+        if(value==='input'||value==='literal')this.updateMapping(i,'kind',value);
+        else this.chooseSource(slot,value);
+      },
+      choicesFor(slot){return this.choices.filter(p=>compatible(p,this.slots[slot]));},
+      setTestValue(key,value,type){
+        try{
+          if(type==='list')value=JSON.parse(value);
+          if(type==='number'&&value!=='')value=Number(value);
+          this.input=JSON.stringify({...this.testValues,[key]:value},null,2);this.err='';
+        }catch{this.err='Введите список в формате JSON.';}
+      },
+      testRecord(id){
+        const cls=this.model.classes.find(c=>c.id===this.flow.inputClass);
+        const row=this.rows[cls.id]?.find(r=>r.id===id);
+        const params=Object.fromEntries((this.flow.inputs||[]).map(p=>[p.key,this.testValues[p.key]]));
+        this.input=JSON.stringify({...params,...(row?ObjectStore.project(this.model,cls,row,this.role):{}),record_id:id,class_id:cls.id},null,2);
+      },
+      sample(){
+        const result={...this.titleInput};
+        for(const p of this.flow.inputs||[])result[p.key]=({string:'Пример',number:1,bool:true,date:new Date().toISOString().slice(0,10),list:['Первый','Второй']})[p.type];
+        return JSON.stringify(result,null,2);
+      },
+      configureTrigger(value){this.edit(f=>{
+        f.trigger=value;
+        if(value==='Событие БО'){f.eventOp??='created';f.inputClass||=this.model.classes[0]?.id||'';}
+        if(value==='Расписание'){f.periodMinutes??=60;f.scheduleRole||=this.rolesForTask()[0];}
+      });},
+      newExample(){
+        this.createFlow();
+        this.edit(f=>{
+          f.name='Уведомление по обращению';
+          f.inputs=[{key:'subject',label:'Тема обращения',type:'string',required:true},{key:'urgent',label:'Срочно',type:'bool',required:true}];
+          f.nodes.push(node('gate','branch','Срочное обращение?',{equals:'true',sources:{value:{node:'start',key:'urgent'}}}),
+            node('urgent','notify','Передать дежурному',{recipient:'Дежурный',sources:{message:{node:'start',key:'subject'}}}),
+            node('standard','notify','Передать диспетчеру',{recipient:'Диспетчер',sources:{message:{node:'start',key:'subject'}}}));
+          f.edges=[edge('start','gate'),edge('gate','urgent','yes'),edge('gate','standard','no')];
+        });
+      },
+      childWaits(ids){
+        const found=[];
+        for(const id of ids||[]){
+          const child=this.simulation?.log.find(e=>e.taskRun?.id===id)?.taskRun;
+          if(!child)continue;
+          for(const n of child.flow.nodes){
+            const state=child.nodes[n.id];if(state.status!=='waiting')continue;
+            if(state.waitingFor)found.push(...this.childWaits(state.waitingFor));
+            else found.push({run:child,node:n,title:child.flow.name+' → '+n.title});
+          }
+        }
+        return found;
+      },
+      signalChild(target){
+        const opts=this.options();continueRun(target.run,target.node.id,'Тестовый сигнал',opts);
+        // A nested DAG can itself be waiting for a deeper child.
+        for(let depth=0;depth<5;depth++)for(const entry of this.simulation.log.slice()){
+          const run=entry.taskRun;if(run?.status!=='waiting')continue;
+          for(const n of run.flow.nodes)if(run.nodes[n.id].waitingFor)continueRun(run,n.id,'',opts);
+        }
+        for(const n of this.session.flow.nodes)if(this.session.nodes[n.id].waitingFor)continueRun(this.session,n.id,'',opts);
+        this.checkpoint();
+      },
+      checkpoint(){
+        if(this.session.dry&&['running','waiting'].includes(this.session.status)){
+          const changed={};
+          for(const [cls,rows] of Object.entries(this.simulation?.rows||{})){
+            const before=new Map((this.rows[cls]||[]).map(r=>[r.id,r]));
+            const diff=rows.filter(r=>JSON.stringify(before.get(r.id))!==JSON.stringify(r));
+            if(diff.length)changed[cls]=diff;
+          }
+          this.session.sandboxChanges=changed;
+          if(this.simulation.log.some(e=>e.taskRun))this.session.childRuns=copy(this.simulation.log.filter(e=>e.taskRun&&e.taskRun.id!==this.session.id));
+        }else {delete this.session.sandboxChanges;delete this.session.childRuns;}
+        saveRun(this.session,this.log);
+      },
       addMapping(){
         const field=this.classFields.find(a=>!this.focused.params.bindings?.some(b=>b.field===a.id));
-        if(field)this.edit((f,n)=>(n.params.bindings??=[]).push({field:field.id,kind:'input',value:field.id}));
+        if(field)this.edit((f,n)=>(n.params.bindings??=[]).push({field:field.id,kind:'literal',value:''}));
       },
       updateMapping(index,key,value){
-        this.edit((f,n)=>{const b=n.params.bindings[index];b[key]=value;if(key==='kind')b.value=value==='input'?b.field:'';});
+        this.edit((f,n)=>{const b=n.params.bindings[index];if(key==='field'||key==='kind')delete n.params.sources?.['field.'+b.field];b[key]=value;if(key==='kind')b.value=value==='input'?b.field:'';});
       },
-      removeMapping(index){this.edit((f,n)=>n.params.bindings.splice(index,1));},
-      createFlow(){if(!this.editable)return;this.model.task??={flows:[]};const id='task_'+crypto.randomUUID().slice(0,8);this.model.task.flows=[...copy(this.list),{id,name:'Новая задача',trigger:'Кнопка UI',roles:[],nodes:[node('start','input','Входные данные')],edges:[]}];this.selectFlow(id);this.screen='Граф';},
+      removeMapping(index){this.edit((f,n)=>{delete n.params.sources?.['field.'+n.params.bindings[index].field];n.params.bindings.splice(index,1);});},
+      createFlow(){if(!this.editable)return;this.model.task??={flows:[]};const id='task_'+crypto.randomUUID().slice(0,8);this.model.task.flows=[...copy(this.list),{id,name:'Новый сценарий',trigger:'Кнопка UI',roles:[],nodes:[node('start','input','Входные данные')],edges:[]}];this.query='';this.selectFlow(id);this.screen='Граф';},
       placeNode(id,position){
         if(!Number.isFinite(position?.x)||!Number.isFinite(position?.y))return;
         this.edit(f=>{const n=f.nodes.find(n=>n.id===id);if(n)n.position={x:position.x,y:position.y};});
@@ -299,9 +758,9 @@
         if(!this.editable||!Object.hasOwn(this.types,kind)||kind==='input')return;
         const parent=this.flow.nodes.find(n=>n.id===source);if(!parent)return;
         const id=kind+'_'+crypto.randomUUID().slice(0,8);
-        const params=kind.startsWith('bo')?{classId:this.model.classes[0]?.id||'',recordKey:'record_id',output:kind==='boCreate'?'created_id':kind==='boUpdate'?'updated_id':'found_id',bindings:[]}:
-          kind==='branch'?{field:this.generic?'result':'defect',equals:'true'}:kind==='transform'?{field:this.generic?'record_id':'request_id',target:'source_id'}:{};
-        const when=parent.type==='branch'?(output==='no'?'no':'yes'):'always';
+        const params=kind==='transition'?{classId:this.model.classes[0]?.id||'',recordKey:'record_id'}:kind.startsWith('bo')?{classId:this.model.classes[0]?.id||'',recordKey:'record_id',output:kind==='boCreate'?'created_id':kind==='boUpdate'?'updated_id':'found_id',bindings:[]}:
+          kind==='map'?{operation:'identity',limit:10000}:kind==='http'?{url:'https://api.example.test/status',connectionId:'example',method:'GET'}:kind==='branch'?{field:this.generic?'result':'defect',equals:'true'}:kind==='transform'?{field:this.generic?'record_id':'request_id',target:'source_id'}:{};
+        const when=output==='error'&&parent.onError==='catch'?'error':parent.type==='branch'?(output==='no'?'no':'yes'):'always';
         this.edit(f=>{f.nodes.push(node(id,kind,types[kind][0],params));f.edges.push(edge(source,id,when));});
         this.selectNode(this.flow.nodes.find(n=>n.id===id));
       },
@@ -311,91 +770,141 @@
         if(!this.editable)return;
         const source=this.flow.nodes.find(n=>n.id===from),target=this.flow.nodes.find(n=>n.id===to);
         if(!source||!target||source===target||target.type==='input'){this.err='Выберите следующий блок.';return;}
-        const when=source.type==='branch'?(output==='no'?'no':'yes'):'always';
+        const when=output==='error'&&source.onError==='catch'?'error':source.type==='branch'?(output==='no'?'no':'yes'):'always';
         if(this.flow.edges.some(e=>e.from===from&&e.to===to&&e.when===when)){this.err='Такая связь уже существует.';return;}
         const candidate={...this.flow,edges:[...this.flow.edges,edge(from,to,when)]};
         if(ranks(candidate).size!==candidate.nodes.length){this.err='Такое соединение создаёт цикл.';return;}
         this.edit(f=>f.edges.push(edge(from,to,when)));
       },
-      openScreen(s){this.screen=s;this.err='';if(s==='Прогон'&&!this.input)this.input=JSON.stringify(this.titleInput,null,2);},
-      options(){return {model:this.model,rows:this.rows,role:this.role,env:this.env,log:this.log,flowId:this.flow.id,taskEnv:this.simulation};},
+      openScreen(s){this.screen=s;this.err='';if(s==='Прогон'&&!this.input)this.input=this.sample();},
+      options(){return {model:this.model,rows:this.rows,role:this.role,env:this.env,log:this.log,flowId:this.flow.id,taskEnv:this.simulation,connections:this.profiles};},
       start(){this.err='';try {const input=JSON.parse(this.input);if(!input||Array.isArray(input)||typeof input!=='object')throw Error('Введите JSON-объект параметров.');
-        this.simulation={rows:copy(this.rows),log:[]};this.session=begin({...this.options(),input});this.inspected='';saveRun(this.session,this.log);
+        this.simulation={rows:copy(this.rows),log:[]};this.session=begin({...this.options(),input});this.inspected='';this.checkpoint();
       }catch(e){this.err=e.message;}},
       advance(all){if(!this.session)return;do{
         const n=this.session.flow.nodes.find(n=>this.session.nodes[n.id].status==='ready');if(n)this.inspected=n.id;
         step(this.session,this.options());
-      }while(all&&this.session.status==='running');saveRun(this.session,this.log);},
-      resume(id){signal(this.session,id);this.inspected=id;saveRun(this.session,this.log);},
-      restore(run){this.session=copy(run);this.inspected=run.flow.nodes.find(n=>run.nodes[n.id].status==='waiting')?.id||run.flow.nodes[0].id;this.input=JSON.stringify(run.input,null,2);this.screen='Прогон';this.err='';}
+      }while(all&&this.session.status==='running');this.checkpoint();},
+      resume(id){signal(this.session,id);this.inspected=id;this.checkpoint();},
+      restore(run){this.session=copy(run);this.simulation={rows:copy(this.rows),log:copy(run.childRuns||[])};
+        for(const [cls,rows] of Object.entries(run.sandboxChanges||{})){
+          const ids=new Set(rows.map(r=>r.id));
+          this.simulation.rows[cls]=[...copy(rows),...(this.simulation.rows[cls]||[]).filter(r=>!ids.has(r.id))];
+        }
+        this.inspected=run.flow.nodes.find(n=>run.nodes[n.id].status==='waiting')?.id||run.flow.nodes[0].id;this.input=JSON.stringify(run.input,null,2);this.screen='Прогон';this.err='';}
     },
     template:`
     <div class="task-lab">
-      <div v-if="!flow" class="panel"><h2>Задачи приложения</h2><p>Создайте граф действий и привяжите его к кнопке страницы.</p><button v-if="editable" class="primary" @click="createFlow">Новая задача</button></div>
+      <div v-if="!flow" class="panel au-empty"><ic n="Workflow"></ic><h2>Первый сценарий</h2><p>Выберите событие, добавьте шаги и проверьте результат на данных открытого приложения.</p><div v-if="editable"><button class="primary" @click="createFlow">Создать сценарий</button><button class="plain" @click="newExample">Из примера с уведомлением</button></div></div>
       <template v-else>
-      <div class="objbar"><label>Задача <select :value="flow.id" @change="selectFlow($event.target.value)"><option v-for="f in list" :key="f.id" :value="f.id">{{f.name}}</option></select></label>
-        <span class="spacer"></span><button v-if="editable" class="plain" @click="createFlow"><ic n="Plus"></ic>Новая задача</button></div>
-      <div class="toolrow"><div class="tabs"><button v-for="s in ['Граф','Прогон','Запуски']" :aria-pressed="screen===s" :class="['tab',screen===s&&'current']" @click="openScreen(s)">{{s}}</button></div></div>
+      <div class="au-catalog"><label>Сценарии приложения <input type="search" v-model="query" placeholder="Найти сценарий"></label><button v-if="editable" class="plain" @click="createFlow"><ic n="Plus"></ic>Создать сценарий</button>
+        <div class="au-list"><button v-for="f in filteredFlows" :key="f.id" :aria-pressed="flow.id===f.id" @click="selectFlow(f.id)">{{f.name}}</button><span v-if="!filteredFlows.length">Совпадений нет</span></div></div>
+      <div class="toolrow"><div class="tabs"><button v-for="s in ['Граф','Прогон','Запуски']" :aria-pressed="screen===s" :class="['tab',screen===s&&'current']" @click="openScreen(s)">{{s}}</button></div><button v-if="editable" class="plain" @click="$emit('preview')">Проверить в Runtime dev</button></div>
       <p v-if="err" class="err" role="alert">{{err}}</p>
       <template v-if="screen==='Граф'">
         <div class="tl-work"><section class="panel tl-canvas"><div class="sectionhead"><div><span class="little">{{flow.trigger}}</span><h2>{{flow.name}}</h2></div><span class="pill">{{flow.nodes.length}} блоков</span></div>
-          <task-canvas :flow="flow" :levels="levels" :selected="focused.id" :types="types" :editable="editable"
+          <task-canvas :flow="flow" :levels="levels" :selected="focused.id" :types="types" :outputs="outputLabels" :editable="editable"
             @select="selectNode" @append="appendStep" @connect="connectSteps" @place="placeNode" @arrange="arrangeNodes"></task-canvas>
           <p class="notice" v-if="issue">{{issue}}</p>
-          <details><summary>Параметры задачи</summary>
-            <label>Название задачи<input :value="flow.name" :disabled="!editable" maxlength="60" @input="edit(f=>f.name=$event.target.value)"></label>
+          <details><summary>Настройки сценария</summary>
+            <label>Название сценария<input :value="flow.name" :disabled="!editable" maxlength="60" @input="edit(f=>f.name=$event.target.value)"></label>
             <label v-if="generic">Класс входной записи<select :disabled="!editable" :value="flow.inputClass||''" @change="edit(f=>f.inputClass=$event.target.value)"><option value="">Любой класс</option><option v-for="c in model.classes" :value="c.id">{{c.name}}</option></select></label>
-            <label>Источник запуска<select :value="flow.trigger" :disabled="!editable||!generic&&flow.id==='create_work_order'" @change="edit(f=>f.trigger=$event.target.value)"><option v-for="s in generic?['Кнопка UI']:['Переход заявки','Кнопка UI','Событие БО','Расписание','API']">{{s}}</option></select></label>
+            <label>Источник запуска<select :value="flow.trigger" :disabled="!editable" @change="configureTrigger($event.target.value)"><option v-if="!triggers.includes(flow.trigger)">{{flow.trigger}}</option><option v-for="s in triggers">{{s}}</option></select></label>
+            <label v-if="flow.trigger==='Событие БО'">Событие записи<select :disabled="!editable" :value="flow.eventOp||'created'" @change="edit(f=>f.eventOp=$event.target.value)"><option value="created">Создана</option><option value="updated">Изменена</option><option value="transitioned">Сменила состояние</option></select></label>
+            <template v-if="flow.trigger==='Расписание'"><label>Интервал, минут<input type="number" min="1" max="525600" :disabled="!editable" :value="flow.periodMinutes||60" @change="edit(f=>f.periodMinutes=+$event.target.value)"></label>
+              <label>Роль запуска<select :disabled="!editable" :value="flow.scheduleRole||''" @change="edit(f=>f.scheduleRole=$event.target.value)"><option value="">Выберите роль</option><option v-for="r in rolesForTask()">{{r}}</option></select></label><small>Часы стенда работают, пока открыто приложение Runtime.</small></template>
+            <h3>Параметры запуска</h3>
+            <div v-for="(p,i) in flow.inputs" :key="i" class="au-input-row"><label>Название<input :value="p.label" :disabled="!editable" @change="updateInput(i,'label',$event.target.value)"></label>
+              <label>Тип<select :value="p.type" :disabled="!editable" @change="updateInput(i,'type',$event.target.value)"><option v-for="(v,k) in parameterTypes" :value="k">{{v}}</option></select></label>
+              <label class="check"><input type="checkbox" :checked="p.required" :disabled="!editable" @change="updateInput(i,'required',$event.target.checked)">Обязательный</label>
+              <details><summary>Ключ входа</summary><input aria-label="Ключ параметра" :value="p.key" :disabled="!editable" @change="updateInput(i,'key',$event.target.value)"></details>
+              <button v-if="editable" class="bare" @click="edit(f=>f.inputs.splice(i,1))" aria-label="Удалить параметр">×</button></div>
+            <button v-if="editable" class="plain" @click="addInput">Добавить параметр</button>
             <label v-if="!generic&&flow.id==='create_work_order'" class="check"><input type="checkbox" v-model="model.task.enabled" :disabled="!editable">Создавать наряд при принятии заявки</label>
+            <h3>Результат сценария</h3>
+            <div class="au-input-row" v-for="(r,i) in flow.results"><label>Название результата<input :value="r.label" :disabled="!editable" @change="edit(f=>f.results[i].label=$event.target.value)"></label><small>{{flow.nodes.find(n=>n.id===r.node)?.title}} → {{r.key}}</small><button v-if="editable" aria-label="Удалить результат" @click="edit(f=>f.results.splice(i,1))">×</button></div>
+            <label v-if="editable">Добавить в результат<select value="" @change="addResult($event.target.value);$event.target.value=''"><option value="">Выберите шаг и поле</option><option v-for="p in resultChoices" :value="JSON.stringify([p.node,p.key])">{{p.sourceTitle}} → {{p.label}}</option></select></label>
             <p class="sub">Разрешённые роли запуска. Пустой список разрешает запуск всем ролям приложения.</p><label class="check" v-for="r in rolesForTask()"><input type="checkbox" :checked="flow.roles.includes(r)" :disabled="!editable" @change="setRole(r,$event.target.checked)">{{r}}</label>
           </details>
         </section>
         <section class="panel tl-inspector"><span class="little">СВОЙСТВА БЛОКА</span><h2>{{types[focused.type][0]}}</h2>
           <label>Название блока<input :disabled="!editable" :value="focused.title" @input="change('title',$event.target.value)" maxlength="60"></label>
-          <template v-if="['boLookup','boCreate','boUpdate'].includes(focused.type)">
-            <label>Класс записи<select :disabled="!editable" :value="focused.params.classId" @change="setBlockClass($event.target.value)"><option value="">Выберите класс</option><option v-for="c in model.classes" :value="c.id">{{c.name}}</option></select></label>
-            <label v-if="focused.type!=='boCreate'">Ключ контекста с ID<input :disabled="!editable" :value="focused.params.recordKey" @change="param('recordKey',$event.target.value)"></label>
-            <label>Сохранить ID в ключе контекста<input :disabled="!editable" :value="focused.params.output" @change="param('output',$event.target.value)"></label>
-            <small v-if="focused.type==='boLookup'">Доступные атрибуты записи появятся в контексте с префиксом {{focused.params.output}}_.</small>
-            <template v-else><h3>Заполняемые поля</h3>
+          <template v-if="['boLookup','boCreate','boUpdate','boQuery','transition'].includes(focused.type)">
+            <label>Бизнес-объект<select :disabled="!editable" :value="focused.params.classId" @change="setBlockClass($event.target.value)"><option value="">Выберите класс</option><option v-for="c in model.classes" :value="c.id">{{c.name}}</option></select></label>
+            <label v-if="['boLookup','boUpdate','transition'].includes(focused.type)&&!focused.params.sources?.record">Ключ входной записи<input :disabled="!editable" :value="focused.params.recordKey" @change="param('recordKey',$event.target.value)"></label>
+            <details v-if="['boLookup','boCreate','boUpdate'].includes(focused.type)"><summary>Ключ для прежних привязок</summary><label>Имя результата<input :disabled="!editable" :value="focused.params.output" @change="param('output',$event.target.value)"></label></details>
+            <template v-if="['boCreate','boUpdate'].includes(focused.type)"><h3>Заполняемые поля</h3>
               <div v-for="(b,i) in focused.params.bindings" class="block">
                 <label>Поле<select :disabled="!editable" :value="b.field" @change="updateMapping(i,'field',$event.target.value)"><option v-for="a in classFields" :value="a.id">{{a.label}}</option></select></label>
-                <label>Источник<select :disabled="!editable" :value="b.kind" @change="updateMapping(i,'kind',$event.target.value)"><option value="input">Ключ контекста</option><option value="literal">Заданное значение</option></select></label>
-                <label>Значение<input :disabled="!editable" :value="b.value" @change="updateMapping(i,'value',$event.target.value)"></label>
+                <label>Взять значение<select :disabled="!editable" :value="sourceValue('field.'+b.field)||b.kind" @change="setFieldSource(i,$event.target.value)">
+                <option value="literal">Задать значение</option><optgroup label="Предыдущие шаги"><option v-for="p in choicesFor('field.'+b.field)" :value="JSON.stringify([p.node,p.key])">{{p.sourceTitle}} → {{p.label}}</option></optgroup><option value="input">Вход по ключу</option></select></label>
+                <label v-if="!focused.params.sources?.['field.'+b.field]">Значение<input :disabled="!editable" :value="b.value" @change="updateMapping(i,'value',$event.target.value)"></label>
                 <button v-if="editable" class="plain" @click="removeMapping(i)">Убрать поле</button>
               </div><button v-if="editable" class="plain" :disabled="classFields.length===(focused.params.bindings||[]).length" @click="addMapping">Добавить поле</button>
             </template>
           </template>
+          <label v-if="focused.type==='boQuery'">Условие отбора (CEL)<input :disabled="!editable" :value="focused.params.where" placeholder="bo.active == true" @change="param('where',$event.target.value)"></label>
+          <label v-if="['boQuery','sql','map'].includes(focused.type)">Лимит элементов<input type="number" min="1" :disabled="!editable" :value="focused.params.limit||(focused.type==='map'?10000:100)" @change="param('limit',+$event.target.value)"></label>
+          <label v-if="focused.type==='transition'">Переход<select :disabled="!editable" :value="focused.params.transitionId||''" @change="param('transitionId',$event.target.value)"><option value="">Выберите переход</option><option v-for="t in model.workflows?.find(w=>w.classId===focused.params.classId)?.transitions||[]" :value="t.id">{{t.name}}</option></select></label>
           <label v-if="focused.type==='order'">Тема наряда<input :disabled="!editable" :value="focused.params.title||model.task.title" @input="param('title',$event.target.value)"></label>
           <label v-if="focused.type==='order'">Исполнитель<select :disabled="!editable" :value="focused.params.role||model.task.role" @change="param('role',$event.target.value)"><option v-for="r in rolesForTask()">{{r}}</option></select></label>
-          <template v-if="['branch','transform'].includes(focused.type)"><label>Поле контекста<input :value="focused.params.field" :disabled="!editable" @input="param('field',$event.target.value)"></label>
+          <template v-if="['branch','transform'].includes(focused.type)"><label v-if="!focused.params.sources?.value">Резервный ключ входа<input :value="focused.params.field" :disabled="!editable" @input="param('field',$event.target.value)"></label>
           <label v-if="focused.type==='branch'">Равно значению<input :value="focused.params.equals" :disabled="!editable" @input="param('equals',$event.target.value)"></label>
           <label v-else>Выходное поле<input :value="focused.params.target" :disabled="!editable" @input="param('target',$event.target.value)"></label></template>
           <label v-if="focused.type==='branch'">Выражение CEL вместо сравнения<input :value="focused.params.expression" :disabled="!editable" placeholder="input.defect == true" @input="param('expression',$event.target.value)"></label>
           <label v-if="['script','map'].includes(focused.type)">Поле входа<input :value="focused.params.field||(focused.type==='map'?'items':generic?'record_id':'request_id')" :disabled="!editable" @input="param('field',$event.target.value)"></label>
-          <p v-if="focused.type==='script'" class="sub">Пресет upper переводит текст в верхний регистр.</p><p v-if="focused.type==='map'" class="sub">Элементы списка преобразуются в строки с удалением крайних пробелов.</p>
+          <p v-if="focused.type==='script'" class="sub">Изолированное вычисление на тестовых данных.</p>
+          <label v-if="focused.type==='script'">Операция<select :disabled="!editable" :value="focused.params.operation||'upper'" @change="param('operation',$event.target.value)"><option value="upper">Верхний регистр</option><option value="lower">Нижний регистр</option><option value="trim">Убрать пробелы</option><option value="expression">Выражение над value</option></select></label>
+          <label v-if="focused.type==='script'&&focused.params.operation==='expression'">Выражение<input :disabled="!editable" :value="focused.params.expression" @change="param('expression',$event.target.value)"></label><label v-if="focused.type==='map'">Для элемента<select :disabled="!editable" :value="focused.params.flowId||focused.params.operation||'trim'" @change="edit((f,n)=>{const v=$event.target.value;n.params.flowId=['identity','trim'].includes(v)?'':v;n.params.operation=v})"><option value="identity">Сохранить значение</option><option value="trim">Убрать пробелы</option><option v-for="c in list.filter(f=>f.id!==flow.id)" :value="c.id">{{c.name}}</option></select></label>
           <label v-if="focused.type==='sql'">COUNT записей класса<select :disabled="!editable" :value="focused.params.classId||(generic?model.classes[0]?.id:'Equipment')" @change="param('classId',$event.target.value)"><option v-for="c in model.classes" :value="c.id">{{c.name}}</option></select></label>
+          <label v-if="focused.type==='sql'">Параметризованный SELECT<textarea :disabled="!editable" :value="focused.params.query" :placeholder="'SELECT * FROM '+(focused.params.classId||model.classes[0]?.id||'Object')+' LIMIT 20'" @change="param('query',$event.target.value)"></textarea></label>
+          <label v-if="focused.type==='script'">JavaScript · выражение стенда<textarea :disabled="!editable" :value="focused.params.code" placeholder="return value.trim().toUpperCase();" @change="param('code',$event.target.value)"></textarea></label>
           <label v-if="focused.type==='subtask'">Дочерняя задача<select :disabled="!editable" :value="focused.params.flowId||''" @change="param('flowId',$event.target.value)"><option value="">Выберите задачу</option><option v-for="c in list.filter(f=>f.id!==flow.id)" :value="c.id">{{c.name}}</option></select></label>
-          <label v-if="focused.type==='notify'">Сообщение<input :value="focused.params.text" :disabled="!editable" @input="param('text',$event.target.value)"></label>
+          <label v-if="focused.type==='wait'">Продолжить по<select :disabled="!editable" :value="focused.params.waitKind||'signal'" @change="param('waitKind',$event.target.value)"><option value="signal">Сигналу / ответу человека</option><option value="timer">Таймеру</option><option value="event">Событию бизнес-объекта</option></select></label>
+          <label v-if="focused.type==='wait'&&focused.params.waitKind==='event'">Событие<select :disabled="!editable" :value="focused.params.eventType||''" @change="param('eventType',$event.target.value)"><option value="">Выберите событие</option><optgroup v-for="c in model.classes" :label="c.name"><option v-for="(label,op) in {created:'Создание',updated:'Изменение',transitioned:'Переход'}" :value="'bo.'+c.id+'.'+op">{{label}}</option></optgroup></select></label>
+          <label v-if="focused.type==='wait'&&focused.params.waitKind==='timer'">Секунд<input type="number" min="1" :disabled="!editable" :value="focused.params.seconds||1" @change="param('seconds',+$event.target.value)"></label>
+          <label v-if="focused.type==='notify'&&!focused.params.sources?.recipient">Получатель<input :value="focused.params.recipient" :disabled="!editable" placeholder="Инициатор запуска" @change="param('recipient',$event.target.value)"></label>
+          <label v-if="focused.type==='notify'&&!focused.params.sources?.message">Сообщение<input :value="focused.params.text" :disabled="!editable" @input="param('text',$event.target.value)"></label>
           <template v-if="['http','connector'].includes(focused.type)"><label>Система<input :value="focused.params.system||'ERP'" :disabled="!editable" @input="param('system',$event.target.value)"></label>
-          <label>Ответ стенда<select :value="focused.params.result||'ok'" :disabled="!editable" @change="param('result',$event.target.value)"><option value="ok">Успех</option><option value="error">Таймаут</option><option value="retry">Таймаут первой попытки</option></select></label></template>
-          <label>При ошибке<select :value="focused.onError" :disabled="!editable" @change="change('onError',$event.target.value)"><option value="fail">Остановить</option><option value="retry">Повторить</option><option value="continue">Продолжить</option></select></label>
+          <label>Задержка ответа стенда, мс<input type="number" min="0" :disabled="!editable" :value="focused.params.latencyMs||0" @change="param('latencyMs',+$event.target.value)"></label>
+          <label>Таймаут, сек<input type="number" min="1" :disabled="!editable" :value="focused.timeoutSeconds||30" @change="change('timeoutSeconds',Math.max(1,+$event.target.value))"></label><label>Ответ стенда<select :value="focused.params.result||'ok'" :disabled="!editable" @change="param('result',$event.target.value)"><option value="ok">Успех</option><option value="error">Таймаут</option><option value="retry">Таймаут первой попытки</option></select></label></template>
+                    <div v-if="Object.keys(directSlots).length" class="au-bindings">
+            <h3>Данные предыдущих шагов</h3>
+            <label v-for="(slot,k) in directSlots" :key="k">{{slot.label}}
+              <select :disabled="!editable" :value="sourceValue(k)" @change="chooseSource(k,$event.target.value)">
+                <option value="">{{focused.params.sources?.[k]?'Снять привязку':'Из настроек шага'}}</option>
+                <option v-if="sourceValue(k)&&!choicesFor(k).some(p=>p.node===focused.params.sources[k].node&&p.key===focused.params.sources[k].key)" :value="sourceValue(k)">Источник недоступен</option>
+                <option v-for="p in choicesFor(k)" :key="p.node+' / '+p.key" :value="JSON.stringify([p.node,p.key])">{{p.sourceTitle}} → {{p.label}}</option>
+              </select>
+            </label>
+          </div>
+          <details v-if="nodeOutputs.length" class="au-ports"><summary>Результат шага · {{nodeOutputs.length}}</summary><div v-for="o in nodeOutputs"><span>{{o.label}}</span><small>{{parameterTypes[o.type]||({ref:'Запись',any:'Значение'})[o.type]||o.type}}</small></div></details>
+<template v-if="focused.type==='http'"><label>HTTPS-адрес<input :disabled="!editable" :value="focused.params.url" @change="param('url',$event.target.value)"></label><label>Подключение окружения<select :disabled="!editable" :value="focused.params.connectionId||'example'" @change="param('connectionId',$event.target.value)"><option v-for="c in profiles" :value="c.id">{{c.label}} · {{c.host}}</option></select></label>
+          <label>HTTP-метод<select :disabled="!editable" :value="focused.params.method||'GET'" @change="param('method',$event.target.value)"><option v-for="m in ['GET','POST','PUT','PATCH','DELETE']">{{m}}</option></select></label>
+          <details><summary>Подключения стенда · {{env}}</summary><p v-for="c in profiles">{{c.label}} · {{c.host}} {{c.credential}}</p><template v-if="editable"><label>Название<input v-model="connectionName"></label><label>Разрешённый хост<input v-model="connectionHost" placeholder="api.example.test"></label><label>Имя секрета в хранилище<input v-model="credentialAlias" placeholder="erp-service"></label><button class="plain" @click="addConnection">Добавить подключение</button></template></details></template>
+          <label>При ошибке<select :value="focused.onError" :disabled="!editable" @change="change('onError',$event.target.value)"><option value="fail">Остановить</option><option value="catch">Ветка ошибки</option><option value="retry">Повторить</option><option value="continue">Продолжить</option></select></label>
           <label v-if="focused.onError==='retry'">Повторов<input type="number" min="0" max="5" :value="focused.retries" :disabled="!editable" @change="change('retries',Math.min(5,Math.max(0,+$event.target.value)))"></label>
-          <h3>Связи</h3><div v-for="e in flow.edges.filter(e=>e.from===focused.id)" class="tl-edge"><span>{{e.when==='yes'?'Да → ':e.when==='no'?'Нет → ':'→ '}}{{flow.nodes.find(n=>n.id===e.to)?.title}}</span><button v-if="editable" class="bare" :aria-label="'Убрать связь с блоком '+(flow.nodes.find(n=>n.id===e.to)?.title||e.to)" @click="removeEdge(e)">×</button></div>
+          <label v-if="focused.onError==='retry'">Начальная задержка, сек<input type="number" min="1" max="3600" :disabled="!editable" :value="focused.backoffSeconds||1" @change="change('backoffSeconds',Math.max(1,Math.min(3600,+$event.target.value)))"></label>
+          <h3>Связи</h3><div v-for="e in flow.edges.filter(e=>e.from===focused.id)" class="tl-edge"><span>{{e.when==='error'?'Ошибка → ':e.when==='yes'?'Да → ':e.when==='no'?'Нет → ':'→ '}}{{flow.nodes.find(n=>n.id===e.to)?.title}}</span><button v-if="editable" class="bare" :aria-label="'Убрать связь с блоком '+(flow.nodes.find(n=>n.id===e.to)?.title||e.to)" @click="removeEdge(e)">×</button></div>
           <button v-if="editable&&focused.type!=='input'" class="linkbtn" @click="removeNode">Удалить выбранный блок</button>
         </section></div>
       </template>
       <template v-if="screen==='Прогон'"><section class="panel"><span class="little">ТЕСТОВЫЙ ЗАПУСК</span><h2>{{flow.name}}</h2><p class="sub">Стенд выполняет граф на копии записей. Откройте блок, чтобы увидеть входные и выходные значения.</p>
-        <label>Входные параметры · JSON<textarea v-model="input" rows="4" spellcheck="false"></textarea></label><button class="primary" @click="start">Начать прогон</button></section>
+        <label v-if="flow.inputClass">Входная запись<select :value="testValues.record_id" @change="testRecord($event.target.value)"><option value="">Выберите запись</option><option v-for="r in rows[flow.inputClass]" :value="r.id">{{r.id}}</option></select></label>
+        <label v-for="p in flow.inputs" :key="p.key">{{p.label}}<select v-if="p.type==='bool'" :value="String(testValues[p.key])" @change="setTestValue(p.key,$event.target.value==='true',p.type)"><option value="true">Да</option><option value="false">Нет</option></select>
+          <input v-else :type="p.type==='number'?'number':p.type==='date'?'date':'text'" :value="p.type==='list'?JSON.stringify(testValues[p.key]):testValues[p.key]" @change="setTestValue(p.key,$event.target.value,p.type)"></label>
+        <details><summary>Входные параметры JSON</summary><textarea aria-label="Входные параметры JSON" v-model="input" rows="4" spellcheck="false"></textarea></details><button class="primary" @click="start">Начать прогон</button></section>
         <section class="panel block" v-if="session"><div class="sectionhead"><h2>{{statusText[session.status]}}</h2><div class="inline" v-if="session.dry&&session.status==='running'"><button class="plain" @click="advance(false)">Следующий блок</button><button class="primary" @click="advance(true)">До остановки</button></div></div>
+        <details v-if="session.result"><summary>Результат сценария</summary><pre>{{JSON.stringify(session.result,null,2)}}</pre></details>
         <p class="err" v-if="session.message">{{session.message}}</p>
         <div class="tl-exec" v-for="r in executionRows"><button class="tl-step" @click="inspected=r.node.id"><b>{{r.node.title}}</b><small>{{statusText[r.status]}} · попыток {{r.attempts}}</small></button>
-        <button v-if="session.dry&&r.status==='waiting'" class="plain" @click="resume(r.node.id)">Подать сигнал</button></div>
-        <template v-if="inspection"><h3>Вход / выход</h3><div class="split"><pre>{{JSON.stringify(inspection.input||{},null,2)}}</pre><pre>{{JSON.stringify(inspection.output||{},null,2)}}</pre></div><p v-if="inspection.message" class="sub">{{inspection.message}}</p></template></section>
+        <button class="plain" v-if="session.dry&&r.waitingFor" v-for="child in childWaits(r.waitingFor)" @click="signalChild(child)">{{child.title}} · подать сигнал</button>
+        <button v-if="session.dry&&r.status==='waiting'&&!r.waitingFor"  class="plain" @click="resume(r.node.id)">Подать сигнал</button></div>
+        <template v-if="inspection"><h3>Вход / выход</h3><div class="split"><pre>{{JSON.stringify(inspection.input||{},null,2)}}</pre><pre>{{JSON.stringify(inspection.output||{},null,2)}}</pre></div><pre v-if="inspection.bindings">{{JSON.stringify(inspection.bindings,null,2)}}</pre><pre v-if="inspection.retryHistory">{{JSON.stringify(inspection.retryHistory,null,2)}}</pre><p v-if="inspection.message" class="sub">{{inspection.message}}</p></template></section>
       </template>
       <section class="panel" v-if="screen==='Запуски'"><div class="sectionhead"><h2>История запусков · {{env}}</h2><select v-model="filter" aria-label="Фильтр по статусу"><option value="all">Все статусы</option><option v-for="s in ['done','failed','running','waiting']" :value="s">{{statusText[s]}}</option></select></div>
       <p v-if="!logs.length" class="sub">Запусков задачи с выбранным статусом для текущей роли пока нет.</p>
-      <div v-for="l in logs" class="itemrow"><div><b>{{l.taskRun.flow.name}}</b><small>{{l.at}} · {{l.taskRun.role}} · {{l.taskRun.dry?'Стенд':'Приложение'}}</small></div><span class="pill">{{statusText[l.taskRun.status]}}</span><button class="plain" @click="restore(l.taskRun)">Открыть</button></div>
+      <div v-for="l in logs" class="itemrow"><div><b>{{l.taskRun.flow.name}}</b><small>{{l.at}} · {{l.taskRun.role}} · {{l.taskRun.revision||'архив'}} · {{l.taskRun.dry?'Стенд':'Приложение'}}</small></div><span class="pill">{{statusText[l.taskRun.status]}}</span><button class="plain" @click="restore(l.taskRun)">Открыть</button></div>
       <details><summary>Журнал окружения</summary><div v-for="l in log.filter(x=>!x.taskRun).slice(0,20)" class="itemrow"><b>{{l.text}}</b><small>{{l.at}}</small></div></details></section>
       </template>
     </div>`

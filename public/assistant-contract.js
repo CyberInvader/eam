@@ -13,13 +13,19 @@ const StudioAgentContract = (() => {
   const scalar={anyOf:[{...str,maxLength:500},{type:'number'},{type:'boolean'}]};
   const binding=obj({field:str,kind:choice('input','literal'),value:scalar},['field','kind','value']);
   const node=obj({
-    id,type:choice('input','boLookup','boCreate','boUpdate','branch','transform','map','join','wait','notify','subtask'),
-    title:str,onError:choice('fail','retry','continue'),retries:{type:'integer',minimum:0,maximum:5},
+    id,type:choice('input','boLookup','boCreate','boUpdate','boQuery','transition','branch','transform','map','join','wait','notify','subtask'),
+    title:str,onError:choice('fail','retry','continue','catch'),retries:{type:'integer',minimum:0,maximum:5},
     params:obj({entity:str,output:contextKey,recordKey:contextKey,bindings:list(binding,32),
-      field:contextKey,equals:scalar,target:contextKey,text:{...str,maxLength:500},flowId:id})
+      field:contextKey,equals:scalar,target:contextKey,text:{...str,maxLength:500},flowId:id,
+      sources:list(obj({slot:str,node:id,key:str},['slot','node','key']),40),recipient:str,where:{...str,maxLength:500},
+      limit:{type:'integer',minimum:1,maximum:10000},transitionId:id,waitKind:choice('signal','timer','event'),seconds:{type:'integer',minimum:1,maximum:604800},eventType:str})
   },['id','title','type']);
   const task=obj({id,name:str,inputClass:str,roles:list(str,16),nodes:list(node,64),
-    edges:list(obj({from:id,to:id,when:choice('always','yes','no')},['from','to']),128)},['id','name','nodes','edges']);
+    trigger:choice('Кнопка UI','Переход процесса','Событие БО','Расписание','API'),eventOp:choice('created','updated','transitioned'),
+    periodMinutes:{type:'integer',minimum:1,maximum:525600},scheduleRole:str,
+    results:list(obj({label:str,node:id,key:str},['label','node','key']),32),
+    inputs:list(obj({key:contextKey,label:str,type:choice('string','number','bool','date','list'),required:{type:'boolean'}},['key','label','type']),32),
+    edges:list(obj({from:id,to:id,when:choice('always','yes','no','error')},['from','to']),128)},['id','name','nodes','edges']);
   const cond=obj({field:str,op:choice('equals','different','filled','empty'),value:scalar},['field','op']);
   const argument=obj({to:contextKey,source:choice('field','value','id'),field:str,value:scalar},['to','source']);
   const launch=obj({task:id,mappings:list(argument,32)},['task']);
@@ -64,7 +70,7 @@ const StudioAgentContract = (() => {
     clarification:obj({question:note,choices:list(str,4)},['question']),
     mode:{type:'string',enum:['create','extend']},appName:str,preset:{type:'string',enum:['','maintenance']},
     entities:list(obj({name:str,fields:list(field,32)},['name','fields']),24),
-    manualSteps:list(obj({requirement:str,editor:choice('Бизнес-объекты','Конструктор страниц','Процессы','Задачи','Отчёты','Данные Runtime'),action:{...str,maxLength:300}},['requirement','editor','action']),40),
+    manualSteps:list(obj({requirement:str,editor:choice('Бизнес-объекты','Конструктор страниц','Процессы','Автоматизация','Задачи','Отчёты','Данные Runtime'),action:{...str,maxLength:300}},['requirement','editor','action']),40),
     workflows:list(workflow,24),tasks:list(task,32),permissions:list(permission,64),
     roles:list(str,16),relations:list(obj({from:str,to:str,field:str,required:{type:'boolean'}},['from','to','field']),40),
     reports:list(obj({name:str,entity:str,field:str},['name','entity','field']),24),
@@ -75,7 +81,7 @@ const StudioAgentContract = (() => {
     {id:'model',source:'HLD, модель данных и бизнес-объекты; E4–E5',text:'Таблица хранит поля. Класс задаёт операции и политики. entities создают таблицы и классы, relations создают ссылочный атрибут, колонку и связь между классами. Ссылку задавайте один раз в relations, при необходимости добавьте required:true. В экранах и правилах используйте то же название field. Для существующего класса добавляются только отсутствующие поля.'},
     {id:'runtime',source:'Studio Runtime и исходное ТЗ',text:'Каждый бизнес-объект автоматически доступен своей роли в штатном реестре с поиском, формами, карточкой и переходами. Страница в конструкторе для этого не нужна. «Реестр», «журнал», «карточка» и «паспорт» в ТЗ описывают пользовательские действия. Создавайте класс для самостоятельной деловой записи; повторное представление существующей записи нового класса не требует. Специализированные экраны создавайте через screens. Проектируйте путь пользователя: выбор записи, связанные данные, действие и наблюдаемый результат. Привяжите каждый элемент к данным или операции; для обычного списка достаточно штатного реестра. Вопросы, от которых зависит результат, задавайте через clarification. После ответа продолжайте исходное задание. Для проверок связей и пересчёта сроков используйте referenceChecks и schedules. Коды тестовых записей из ТЗ не являются объектами метамодели.'},
     {id:'requirements',source:'ТЗ текущего проекта',text:'Стройте модель по текущему заданию и подтверждённым ответам. Заимствуйте из примеров только синтаксис. Упоминание ремонта, заявки или обслуживания само по себе не задаёт типовой процесс. Назначение исполнителя не означает согласование. Короткое подтверждение после обсуждения означает подготовить изменения по исходному ТЗ.'},
-    {id:'automation',source:'E6, E7, E13',text:'Из ТЗ выделите жизненный цикл записи (workflows), исполнителей и машинные шаги (tasks). Для требований с автоматизацией включите их и связь перехода runTasks сразу в предложение. У процессов и задач стабильные id. Для существующего графа возьмите id из метаданных, добавляйте только новые узлы, рёбра, состояния и переходы. Новый процесс требует initial. Для ручного решения используйте approver; для машинной ветки branch с выходами yes/no. У задачи один input; обычные рёбра always. Переход передаёт class_id и record_id, дополнительные поля через mappings. В boLookup/boCreate/boUpdate params.entity указывает класс, output — ключ результата, recordKey — ключ ID, bindings — поля из input или literal. Права нужны на исходный объект и записи задач; включайте permissions для названных в требовании ролей. notify пишет в журнал. wait возможен только при отдельном запуске в редакторе задач.'},
+    {id:'automation',source:'E6, E7, E13',text:'Из ТЗ выделите жизненный цикл записи (workflows), исполнителей и машинные шаги (tasks). Для требований с автоматизацией включите их и связь перехода runTasks сразу в предложение. У процессов и задач стабильные id. Для существующего графа возьмите id из метаданных, добавляйте только новые узлы, рёбра, состояния и переходы. Новый процесс требует initial. Для ручного решения используйте approver; для машинной ветки branch с выходами yes/no. У задачи один input; обычные рёбра always. Переход передаёт class_id и record_id, дополнительные поля через mappings. В boLookup/boCreate/boUpdate params.entity указывает класс, output — ключ результата, recordKey — ключ ID, bindings — поля из input или literal. Права нужны на исходный объект и записи задач; включайте permissions для названных в требовании ролей. Раздел Studio называется Автоматизация. Используй params.sources=[{slot,node,key}] для типизированных значений. Для записи slot=record, для присваивания field.<id>, для ветки/Transform/Map — value, для Notify — message/recipient/link. У БО результат id, у boLookup также attr.<fieldId>, у boQuery items/count. Источник должен быть доступен на каждом пути. Старые ключи допустимы. Входы объявляются через inputs. Уведомления доступны в Runtime. Не ставь ожидание внутрь синхронного перехода.'},
     {id:'validation',source:'C4 §10, E13-2',text:'Проверьте спецификацию инструментом validate_specification. Повторно исправьте ошибки по path. Studio дополнительно проверит черновик теми же валидаторами, что и при импорте. Не передавайте исполняемый код, данные записей или SQL.'}
   ];
   // Historical envelopes can still be validated. Generators receive only explicit model operations.

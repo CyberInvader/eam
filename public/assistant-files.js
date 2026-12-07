@@ -140,6 +140,46 @@ const StudioAssistantFiles = (() => {
     if(text.length>maxText)throw Error('В документе более 60 000 символов. Разделите требования на части.');
     return {name,ext,text,size:file.size};
   }
-  return {accepted,read,maxText};
+  function buildIntent(message){
+    const command=String(message||'').trim().replace(/[.!]+$/u,'').replace(/(?:[.,]\s*|\s+)без (?:вопросов|уточнений)$/iu,'').trim();
+    const block=/^(?:реализуй|собери|дополни предложение|добавь к (?:плану|предложению))\s+блок(?:ом)?\s+([A-ZА-Я0-9]+)(?:\s+по (?:тому же |приложенному )?ТЗ)?$/iu.exec(command);
+    if(block)return {kind:'block',id:block[1].toUpperCase()};
+    if(/^(?:создай|сделай|собери|реализуй|добавь|построй)\s+(?:(?:все|весь|все необходимые|необходимый|необходимые|нужные)\s+)?(?:гш|ui|интерфейс|экраны|рабочие места)(?:\s+по (?:приложенному |исходному |тому же )?ТЗ)?$/iu.test(command))return {kind:'screens'};
+    if(/^(?:реализуй|создай|собери) приложение по (?:приложенному |исходному )?(?:техническому заданию|ТЗ)(?: в черновике Studio)?$/iu.test(command))return {kind:'application'};
+    return null;
+  }
+  // Only an explicitly labelled authoring appendix is executable as a reviewed proposal.
+  function declaredChanges(files,intent){
+    if(!intent||files?.length!==1)return null;
+    const [file]=files;
+    if(!/\.md$/i.test(file.name))return null;
+    const appendix=file.text.split(/^## Спецификация для инструмента помощника[ \t]*$/mu);
+    if(appendix.length!==2)return null;
+    const sections=appendix[1].split(/^### Блок ([A-ZА-Я0-9]+)[ \t]*(?:·[^\n]*)?$/gmu);
+    const changes={mode:'extend'},seen=new Set();
+    let matched=false;
+    for(let i=1;i<sections.length;i+=2){
+      const id=sections[i];
+      if(seen.has(id))return null;
+      seen.add(id);
+      if(intent.kind==='block'&&id!==intent.id)continue;
+      const code=/^\s*`{3}json\n([\s\S]*?)\n`{3}\s*$/u.exec(sections[i+1]);
+      if(!code)return null;
+      let part;
+      try{part=JSON.parse(code[1]);}catch{return null;}
+      if(part?.mode!=='extend'||part.clarification||part.preset)return null;
+      if(StudioAgentContract.validate(part).length)return null;
+      for(const [key,value] of Object.entries(part)){
+        if(key==='mode'||intent.kind==='screens'&&key!=='screens')continue;
+        if(!Object.hasOwn(StudioAgentContract.authoringSchema.properties,key))return null;
+        if(Array.isArray(value))changes[key]=[...(changes[key]||[]),...value];
+        else if(Object.hasOwn(changes,key))return null;
+        else changes[key]=value;
+        matched=true;
+      }
+    }
+    return matched?changes:null;
+  }
+  return {accepted,read,maxText,buildIntent,declaredChanges};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=StudioAssistantFiles;

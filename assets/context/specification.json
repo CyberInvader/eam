@@ -2194,6 +2194,7 @@
               "Бизнес-объекты",
               "Конструктор страниц",
               "Процессы",
+              "Автоматизация",
               "Задачи",
               "Отчёты",
               "Данные Runtime"
@@ -2534,6 +2535,8 @@
                     "boLookup",
                     "boCreate",
                     "boUpdate",
+                    "boQuery",
+                    "transition",
                     "branch",
                     "transform",
                     "map",
@@ -2553,7 +2556,8 @@
                   "enum": [
                     "fail",
                     "retry",
-                    "continue"
+                    "continue",
+                    "catch"
                   ]
                 },
                 "retries": {
@@ -2660,6 +2664,76 @@
                       "minLength": 1,
                       "maxLength": 80,
                       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "slot": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "node": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          }
+                        },
+                        "required": [
+                          "slot",
+                          "node",
+                          "key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 40
+                    },
+                    "recipient": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "where": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    "transitionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "waitKind": {
+                      "type": "string",
+                      "enum": [
+                        "signal",
+                        "timer",
+                        "event"
+                      ]
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 604800
+                    },
+                    "eventType": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
                     }
                   },
                   "required": [],
@@ -2674,6 +2748,104 @@
               "additionalProperties": false
             },
             "maxItems": 64
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "Кнопка UI",
+              "Переход процесса",
+              "Событие БО",
+              "Расписание",
+              "API"
+            ]
+          },
+          "eventOp": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "transitioned"
+            ]
+          },
+          "periodMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "scheduleRole": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "node": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "label",
+                "node",
+                "key"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 32
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "string",
+                    "number",
+                    "bool",
+                    "date",
+                    "list"
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 32
           },
           "edges": {
             "type": "array",
@@ -2697,7 +2869,8 @@
                   "enum": [
                     "always",
                     "yes",
-                    "no"
+                    "no",
+                    "error"
                   ]
                 }
               },

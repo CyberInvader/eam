@@ -19,9 +19,26 @@ const StudioAssistantScreens = (() => {
   }
   const entity = (model,ref) => resolve(model.classes,ref,'id','name','Бизнес-объект');
   const attr = (cls,ref) => resolve(cls.attrs,ref,'field','label',cls.name).field;
-  function field(model,source,ref) {
+  const stageAliases=new Set(['_state','workflow_state','_wf_state','workflowState']);
+  function field(model,source,ref,expose=false) {
     if (ref==='id') return ref;
-    return resolve(PageSources.options(model,source),ref,'field','label','Источник '+source.name).field;
+    const options=PageSources.options(model,source);
+    const cls=source.kind==='bo'&&model.classes.find(c=>c.id===source.cls);
+    const stage=options.find(f=>f.workflowStage);
+    let match=options.find(f=>f.field===ref);
+    const labelled=options.filter(f=>f.label===ref);
+    if(!match&&labelled.length===1)match=labelled[0];
+    if(!match&&cls&&!labelled.length){
+      if(stageAliases.has(ref))match=stage;
+      if(ref==='state'){
+        const business=options.filter(f=>['Состояние','Статус'].includes(f.label));
+        if(!business.length)match=stage;
+        else if(!stage&&business.length===1)match=business[0];
+      }
+    }
+    if(!match)throw Error('Источник '+source.name+(cls?' («'+cls.name+'»)':'')+' · уточните идентификатор «'+ref+'». Доступные поля: '+options.map(f=>f.label+' ('+f.field+')').join(', ')+'.');
+    if(expose&&match.workflowStage&&!source.fields)source.fields=options.map(f=>f.field);
+    return match.field;
   }
   function monthValue(value){
     if(value==='')return '';
@@ -37,7 +54,9 @@ const StudioAssistantScreens = (() => {
         throw Error(source.name+' · проверьте значение фильтра '+f.field);
       if (unary) return (f.op==='empty'?'!':'')+'has('+input+')';
       if (f.param && !own(params,f.param)) throw Error('Нет параметра «'+f.param+'».');
-      let operand=f.param?'params.'+f.param:JSON.stringify(f.value);
+      const stage=PageSources.options(model,source).find(v=>v.field===key&&v.workflowStage);
+      const state=stage&&WorkflowEngine.forClass(model,source.cls)?.states.find(s=>s.id===f.value);
+      let operand=f.param?'params.'+f.param:JSON.stringify(state?.name??f.value);
       const sign={equals:'==',different:'!=',gte:'>=',lte:'<='}[f.op];
       let predicate=input+' '+sign+' '+operand;
       if(f.op==='month'){
@@ -86,7 +105,7 @@ const StudioAssistantScreens = (() => {
       if (s.filters?.length){
         def.filter=filters(model,def,s.filters,page.params||{});
       }
-      if (s.link) def.link={...s.link,from:field(model,lookup(s.link.source),s.link.from),to:field(model,def,s.link.to)};
+      if (s.link) def.link={...s.link,from:field(model,lookup(s.link.source),s.link.from,true),to:field(model,def,s.link.to)};
     }
     const main=lookup('main');
     const keepExistingSource=main.kind!=='bo' && !declarations.some(s=>s.name==='main');
@@ -103,8 +122,18 @@ const StudioAssistantScreens = (() => {
       node[key]=filters(model,binding,[condition],page.params||{});
     }
     const inputs=['Input','Number','Checkbox','Text','Date','DateTime','Lookup','Select'];
-    const selectedField=ref||((inputs.includes(node.type)||['Chart','Tree','Kanban'].includes(node.type))&&columns?.length===1?columns[0]:null);
-    if (selectedField) node.field=field(model,binding,selectedField);
+    let selectedField=ref||((inputs.includes(node.type)||['Chart','Tree','Kanban'].includes(node.type))&&columns?.length===1?columns[0]:null);
+    if(node.type==='Status'&&selectedField&&binding.kind==='bo'&&Array.isArray(model.workflows)&&!WorkflowEngine.forClass(model,binding.cls)){
+      // Some proposals use Status to display the selected asset's physical condition.
+      node.type='KPI';
+      if(selectedField==='_state'&&!PageSources.options(model,binding).some(f=>f.field===selectedField))selectedField='state';
+    }
+    const nativeStage=['Status','Transitions','Approval','History'].includes(node.type)&&(stageAliases.has(selectedField)||['state','workflow_stage','Этап процесса'].includes(selectedField));
+    if (selectedField&&!nativeStage){
+      node.field=field(model,binding,selectedField,true);
+      if(inputs.includes(node.type)&&PageSources.stageField(model,model.classes.find(c=>c.id===binding.cls))?.field===node.field)
+        throw Error(item.title+' · этап процесса доступен для чтения. Используйте Status для отображения и Transitions для изменения этапа.');
+    }
     if(['KPI','Report'].includes(node.type)&&binding.kind==='report'){
       const report=PageSources.reportFor(model,binding);
       if(!report)throw Error(item.title+' · отсутствует отчёт источника '+source);
@@ -114,7 +143,7 @@ const StudioAssistantScreens = (() => {
       if(!['KPI','Report'].includes(node.type)||binding.kind!=='bo')throw Error(item.title+' · поле report поддерживают Report и KPI.');
       node.report=resolve(model.reports,node.report,'id','name','Отчёт').name;
     }
-    if (columns&&['Table','Detail'].includes(node.type))node.columns=columns.map(f=>field(model,binding,f));
+    if (columns&&['Table','Detail'].includes(node.type))node.columns=columns.map(f=>field(model,binding,f,true));
     if (optionsSource) {
       const options=page.sources.find(s=>s.name===optionsSource);
       if (!options || !['Lookup','Select'].includes(node.type)) throw Error(item.title+' · проверьте привязку вариантов.');
@@ -265,7 +294,8 @@ const StudioAssistantScreens = (() => {
         if(leaves.length>1 && uses.size===1 && leaves.every(n=>n.type==='KPI'&&!n.field&&!n.valueExpr&&n.report===leaves[0].report)) throw Error(s.title+' · счётчики повторяют один показатель. Укажите данные для сравнения.');
         const displayed=page.sources.find(src=>uses.has(src.name));
         // A filter, conditional action, or a guided workflow changes the business interaction.
-        const native=!(page.kind==='wizard' && (s.components||[]).some(n=>n.type==='Tabs')) && !Object.keys(page.params||{}).length && uses.size===1 && displayed?.cls===page.cls &&
+        const projectsStage=displayed?.fields?.includes(PageSources.stageField(model,cls)?.field);
+        const native=!projectsStage&&!(page.kind==='wizard' && (s.components||[]).some(n=>n.type==='Tabs')) && !Object.keys(page.params||{}).length && uses.size===1 && displayed?.cls===page.cls &&
           displayed?.kind==='bo' && !displayed.filter && !displayed.link && !displayed.sort &&
           !itemsHaveConditions(s.components||[]) &&
           leaves.every(n=>['Table','Detail','AutoForm','History','Status'].includes(n.type)||n.type==='Button'&&['detail','edit','create','save'].includes(n.action)&&(!n.createClass||n.createClass===displayed.cls)&&!Object.keys(n.seedBindings||{}).length);

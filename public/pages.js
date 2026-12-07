@@ -255,7 +255,7 @@ const Pages = (() => {
         const byKey=new Map(allowed.map(a=>[a.field,a]));
         return this.n.columns.map(key=>byKey.get(key)).filter(Boolean);
       },
-      localFields(){return this.n.type==='AutoForm'?this.ctx.cls.attrs.filter(a=>a.visible!==false||this.ctx.fieldModes[a.field]?.required):this.ctx.cls.attrs.filter(a=>a.field===this.n.field);},
+      localFields(){return this.n.type==='AutoForm'?this.ctx.cls.attrs.filter(a=>!a.workflowStage&&(a.visible!==false||this.ctx.fieldModes[a.field]?.required)):this.ctx.cls.attrs.filter(a=>a.field===this.n.field);},
       kpi(){
         if(this.n.report!=null&&this.n.report!=='')return this.ctx.report(this.n.report)?.total??'—';
         if(this.n.valueExpr){try{return Rules.evaluate(this.n.valueExpr,this.ctx.ruleContext)??'—';}catch{return '—';}}
@@ -454,6 +454,7 @@ const Pages = (() => {
         }else{modes=Object.fromEntries(fields.map(field=>[field.field,{visible:true,editable:false,required:false}]));}
         const allowed=new Set(fields.map(field=>field.field));
         for(const key of Object.keys(modes))if(!allowed.has(key))delete modes[key];
+        for(const field of fields)if(field.workflowStage)modes[field.field]={visible:true,editable:false,required:false};
         modes.id={visible:true,editable:false,required:false};
         for(const key of Object.keys(form))if(!modes[key]?.visible)delete form[key];
         for(const field of fields){

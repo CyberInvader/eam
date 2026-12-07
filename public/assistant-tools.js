@@ -482,7 +482,7 @@ const StudioAssistantTools = (() => {
       warnings.push(step.requirement+' · '+step.editor+' · '+step.action);
     }
     const diff=manifestDiff(model,draft);
-    const result={mode:'extend',contextId,appName:appName||'Текущий проект',baseVersion:revision(model),operations:ops,diff,warnings:[...new Set(warnings)],notes:[...new Set(registryNotes)],summary:'Изменения черновика · '+draft.classes.length+' кл. · '+draft.pages.length+' стр. · '+(draft.workflows||[]).length+' проц. · '+TaskRunner.definitions(draft).length+' зад.'};
+    const result={mode:'extend',contextId,appName:appName||'Текущий проект',baseVersion:revision(model),operations:ops,diff,warnings:[...new Set(warnings)],notes:[...new Set(registryNotes)],summary:'Изменения черновика · '+draft.classes.length+' кл. · '+draft.pages.length+' стр. · '+(draft.workflows||[]).length+' проц. · '+TaskRunner.definitions(draft).length+' сцен.'};
     result.id=proposalId(result);return result;
   }
   function materialize(proposal,{model,contextId=''}){

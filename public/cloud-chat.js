@@ -4,7 +4,8 @@ const StudioCloudChat=(()=>{
    const meta=StudioAssistantLink.metadata(model);
    meta.entities=(model.classes||[]).map(c=>{
      const table=model.tables?.find(t=>t.id===c.table);
-     return {id:c.id,name:c.name,table:c.table,invariants:c.invariants,fieldRules:c.fieldRules,permissions:c.perms,fieldAccess:c.fieldAccess,referenceChecks:c.refChecks,maintenanceSchedule:c.onCreateSchedule,fields:(c.attrs||[]).map(a=>{
+     const stage=PageSources.stageField(model,c);
+     return {id:c.id,name:c.name,table:c.table,...(stage?{pageWorkflowStage:{field:stage.field,label:stage.label,readOnly:true}}:{}),invariants:c.invariants,fieldRules:c.fieldRules,permissions:c.perms,fieldAccess:c.fieldAccess,referenceChecks:c.refChecks,maintenanceSchedule:c.onCreateSchedule,fields:(c.attrs||[]).map(a=>{
        const f=table?.fields?.find(f=>f.id===a.field);
        return {id:a.field,name:a.label||f?.label||f?.name,type:f?.type,options:f?.opts,required:!!a.required};
      })};
@@ -68,7 +69,8 @@ const StudioCloudChat=(()=>{
    const command=(input.message||input.prompt||'').trim();
    const inquiry=/^(?:(?:также|ещ[её]|и)\s+)?(?:объясни|расскажи|опиши|посоветуй|почему|зачем|как|каки[ехй]|можно ли|что уже|правда ли|надо ли|не (?:создавай|делай|добавляй))(?=$|[\s,.!?])/iu.test(command);
    const implement=!inquiry && /(?:^|[\s,])(?:реализуй|собери|выполни|внедри|создай|добавь|настрой|исправь|замени|переименуй|разработай|построй|сделай|сформируй|implement|build|create)(?=$|[\s,.!?])/iu.test(command);
-   const designRequest=!inquiry && /(?:все|необходимые|необходиме|нужные)[^.!?]{0,28}(?:экраны|рабочие места)/iu.test(command)&&implement;
+   const uiRequest=StudioAssistantFiles.buildIntent(command)?.kind==='screens';
+   const designRequest=uiRequest||!inquiry && /(?:все|необходимые|необходиме|нужные)[^.!?]{0,28}(?:экраны|рабочие места)/iu.test(command)&&implement;
    const screenSelection=!inquiry && /^(?:экран|рабочее место|дашборд|очередь|учередь|аналитик[ау])(?:\s|$)/iu.test(command)&&!command.includes('?');
    const delegated=!!input.useDefaults||designRequest||/(?:без\s+(?:дополнительных\s+)?(?:во+про+сов|уточнений)|на (?:тво[её]|сво[её]) усмотрение|сам (?:от себя|реши|выбери|добавь)|(?:замени|переименуй)\s+на\s+любые(?:\s+свои)?)/iu.test(command);
    const metadata=definitions(input.model);
@@ -85,7 +87,8 @@ const StudioCloudChat=(()=>{
    metadata.interaction={clarifications:delegated?'use_defaults':'business_blockers_only'};
    const requireProposal=!!input.requireProposal||implement||screenSelection||delegated&&!inquiry;
    input={...input,metadata,useDefaults:delegated&&requireProposal,requireProposal};
-   let feedback='';
+   if(uiRequest)input.prompt+='\nТребуются рабочие экраны UI открытого приложения по исходным требованиям. Используйте существующие классы и их поля.';
+   let feedback=input.specificationIssue?String(input.specificationIssue).slice(0,2000):'';
    const diagnostics=new Set();
    const wantsBoth=requireProposal&&/(?:очеред|учеред)/iu.test(input.prompt)&&/аналитик/iu.test(input.prompt)&&!/(?:без|убери|исключи)\s+(?:очеред|аналитик)/iu.test(command);
    const attempts=4;
@@ -103,6 +106,9 @@ const StudioCloudChat=(()=>{
          return {...StudioAgentContract.question(result.specification),providerLabel:'OpenAI · онлайн'};
        }
        const spec=result.specification;
+       if(uiRequest&&!spec.screens?.length)throw Error('Запрошен интерфейс. Верните screens с источниками и компонентами по ТЗ для классов текущего проекта.');
+       if(input.screensOnly&&Object.keys(spec).some(key=>!['mode','screens','manualSteps'].includes(key)))
+         throw Error('Требуется только screens. Сопоставьте источники экранов с сохранёнными полями и процессами текущего приложения.');
        if(metadata.draftState.empty&&!metadata.pendingProposal&&!spec.entities?.length&&(spec.screens?.length||spec.workflows?.length||spec.tasks?.some(t=>t.inputClass)))
          throw Error('В сохранённом dev нет классов. Включите в одно предложение необходимые entities, поля, relations, права и запрошенные экраны.');
        let proposal;

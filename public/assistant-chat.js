@@ -161,8 +161,13 @@ const StudioAssistantChat = (() => {
         const extension=!files.length&&/^(?:также|ещ[её]|дополни|добавь к плану|экран управления|аналитик[ау])(?:\s|$)/iu.test(answer);
         const previous=(followup||last?.acknowledged==='error'?last.request:null)||prior?.request||(extension&&last?.role==='assistant'&&last.request)||(discussed && (last.request||{prompt:lastUser.text,files:lastUser.files}));
         // A fresh requirements file starts its own brief. Within a follow-up keep the complete request.
-        const carried=files.length?[]:(active.at(-1)?.request?.files||active.findLast(m=>m.role==='user'&&m.files?.length)?.files||[]);
-        const inputs=mergeFiles(mergeFiles(carried,previous?.files||[]),files);
+        const carried=active.findLast(m=>m.request?.files?.length)?.request.files||active.findLast(m=>m.role==='user'&&m.files?.length)?.files||[];
+        const intent=StudioAssistantFiles.buildIntent(answer);
+        const completed=context[boundary];
+        const continuingBrief=['screens','block'].includes(intent?.kind)&&completed?.state==='applied'&&completed.request?.projectId===this.projectId&&
+          active.filter(m=>m.role==='user').every(m=>StudioAssistantFiles.buildIntent(m.text)||/^(?:ок|да|повтори сборку)[.!]?$/iu.test(m.text));
+        const inherited=carried.length?carried:continuingBrief?(completed.request.files||[]):[];
+        const inputs=files.length?files:mergeFiles(inherited,previous?.files||[]);
         if(inputs.reduce((n,f)=>n+f.text.length,0)>100000){
           this.error='Объём требований превышает 100 000 символов. Начните отдельную беседу для нового раздела ТЗ.';return;
         }

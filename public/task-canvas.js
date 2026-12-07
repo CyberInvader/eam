@@ -94,7 +94,7 @@
   }
 
   window.TaskCanvas = {
-    props:['flow','levels','selected','types','editable'],
+    props:['flow','levels','selected','types','editable','outputs'],
     emits:['select','append','connect','place','arrange'],
     data(){return {zoom:1,panX:0,panY:0,fitOnResize:true,gesture:null,dragPoint:null,mode:'',search:'',when:'yes',cursor:null};},
     computed:{
@@ -228,7 +228,7 @@
         </div>
         <div v-if="mode" class="tc-mode">
           <span aria-live="polite">{{mode==='append'?'Следующий шаг после':'Выберите, куда ведёт шаг'}} <strong>{{chosen.node.title}}</strong></span>
-          <label v-if="chosen.node.type==='branch'">Выход <select v-model="when"><option value="yes">Да</option><option value="no">Нет</option></select></label>
+          <label v-if="chosen.node.type==='branch'||chosen.node.onError==='catch'">Выход <select v-model="when"><option v-if="chosen.node.type!=='branch'" value="yes">Успех</option><template v-else><option value="yes">Да</option><option value="no">Нет</option></template><option v-if="chosen.node.onError==='catch'" value="error">Ошибка</option></select></label>
           <button class="tc-icon" title="Отмена" aria-label="Отменить действие на графе" @click="mode==='append'?closePicker():cancel()"><ic n="X"></ic></button>
         </div>
         <div class="tc-deck">
@@ -237,14 +237,14 @@
             <div class="tc-types"><button v-for="[id,v] in palette" :key="id" @click="append(id)"><b>{{v[0]}}</b><small>{{v[1]}}</small></button>
             <p v-if="!palette.length">Совпадений нет</p></div>
           </div>
-          <div ref="viewport" class="tl-scroll tc-viewport" tabindex="0" role="region" aria-label="Полотно графа задачи" :class="{connecting:mode==='connect',moving:gesture?.moved}"
+          <div ref="viewport" class="tl-scroll tc-viewport" tabindex="0" role="region" aria-label="Полотно сценария" :class="{connecting:mode==='connect',moving:gesture?.moved}"
             :style="{backgroundPosition:panX+'px '+panY+'px',backgroundSize:Math.max(6,18*zoom)+'px '+Math.max(6,18*zoom)+'px'}"
             @pointerdown="pointerDown($event)" @pointermove="pointerMove" @pointerup="pointerEnd($event,true)" @pointercancel="pointerEnd($event,false)" @wheel="wheel">
             <div class="tc-world" :style="{transform:camera}">
               <svg class="tc-wires" aria-hidden="true">
                 <g v-for="l in wires" :key="l.edge.from+':'+l.edge.to+':'+l.edge.when" :class="{negative:l.edge.when==='no',related:l.edge.from===selected||l.edge.to===selected}">
                   <path :d="l.d"></path><path :d="l.arrow"></path><circle :cx="l.origin.x" :cy="l.origin.y" r="2.7"></circle>
-                  <text v-if="l.edge.when==='yes'||l.edge.when==='no'" :x="l.label.x" :y="l.label.y">{{l.edge.when==='yes'?'Да':'Нет'}}</text>
+                  <text v-if="l.edge.when!=='always'" :x="l.label.x" :y="l.label.y">{{l.edge.when==='error'?'Ошибка':l.edge.when==='yes'?'Да':'Нет'}}</text>
                 </g>
                 <path v-if="mode==='connect'&&cursor" class="tc-rubber" :d="'M '+(chosen.x+88)+' '+(chosen.y+35)+' L '+cursor.x+' '+cursor.y"></path>
               </svg>
@@ -252,7 +252,7 @@
                 :aria-disabled="mode==='connect'&&(v.node.id===selected||v.node.type==='input')"
                 :class="['tl-node','tc-node',{chosen:v.node.id===selected,candidate:mode==='connect'&&v.node.id!==selected&&v.node.type!=='input'}]"
                 :style="{left:v.x+'px',top:v.y+'px'}" @focus="reveal(v)" @pointerdown.stop="pointerDown($event,v)" @click.stop="choose(v)">
-                <small><ic :n="v.node.type==='branch'?'GitBranch':v.node.type==='input'?'Play':v.node.type==='join'?'Workflow':'Zap'"></ic>{{types[v.node.type][0]}}</small><b>{{v.node.title}}</b>
+                <small><ic :n="v.node.type==='branch'?'GitBranch':v.node.type==='input'?'Play':v.node.type==='join'?'Workflow':'Zap'"></ic>{{types[v.node.type][0]}}</small><b>{{v.node.title}}</b><span v-if="outputs?.[v.node.id]" class="au-port-caption">↳ {{outputs[v.node.id]}}</span>
               </button>
             </div>
           </div>

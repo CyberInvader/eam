@@ -42,6 +42,12 @@ globalThis.PageSources = (() => {
   function externalContracts(model) {
     return Array.isArray(model?.workflows)?catalog().filter(c=>model.pageContracts?.includes(c.id)):catalog();
   }
+  function stageField(model,cls){
+    if(!cls||!model.workflows?.some(w=>w.classId===cls.id))return null;
+    let key='workflow_stage';
+    while(cls.attrs.some(a=>a.field===key))key+='_';
+    return {...field(key,'Этап процесса'),workflowStage:true};
+  }
   function options(model,source) {
     if(!source)return [];
     if(source.kind==='report')return reportFields.map(f=>({...f}));
@@ -51,14 +57,16 @@ globalThis.PageSources = (() => {
     if(source.kind!=='bo'||!cls)return [];
     const schema=model.tables.find(t=>t.id===cls.table)?.fields||[];
     // The BO layout flag controls generated columns. Role and record policies control read access.
-    return cls.attrs.map(a=>{
+    const attributes=cls.attrs.map(a=>{
       const physical=schema.find(f=>f.id===a.field);
       return {...field(a.field,a.label||physical?.label||a.field,physical?.type||'string'),visible:a.visible!==false};
     });
+    const stage=stageField(model,cls);
+    return stage?[...attributes,stage]:attributes;
   }
   function fields(model,source) {
     const schema=options(model,source);
-    if(!Array.isArray(source?.fields))return schema;
+    if(!Array.isArray(source?.fields))return schema.filter(f=>!f.workflowStage);
     return source.fields.map(key=>schema.find(f=>f.field===key)).filter(Boolean);
   }
   function reportFor(model,source) {
@@ -204,9 +212,12 @@ globalThis.PageSources = (() => {
     function boRows(cls){
       if(!cls)return [];
       if(!projected.has(cls.id)){
+        const stage=stageField(model,cls);
+        const flow=stage&&typeof WorkflowEngine!=='undefined'&&WorkflowEngine.forClass(model,cls);
         projected.set(cls.id,permitted(cls).flatMap(record=>{
           try{
             const data=ObjectStore.project(model,cls,record,role);
+            if(flow)data[stage.field]=WorkflowEngine.state(flow,record)?.name??'';
             const safe={id:record.id,data};
             for(const key of ['step','version','events','approvals','comments','files','workflowState'])if(own(record,key))safe[key]=record[key];
             return [safe];
@@ -341,5 +352,5 @@ globalThis.PageSources = (() => {
     for(const s of sources)if(validateName(s.name))visit(s.name);
     return results;
   }
-  return {list,options,fields,validateName,issues,validate,resolve,context,externalContracts,reportFor,catalog};
+  return {list,options,fields,stageField,validateName,issues,validate,resolve,context,externalContracts,reportFor,catalog};
 })();

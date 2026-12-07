@@ -17,7 +17,7 @@ const StudioAssistantAutomation = (() => {
     return [...merged.values()];
   }
   const blocks = {
-    input:[], join:[], wait:[], notify:['text'], map:['field'], transform:['field','target'], branch:['field','equals'],
+    boQuery:['entity'],transition:['entity','transitionId'],input:[], join:[], wait:[], notify:['text'], map:['field'], transform:['field','target'], branch:['field','equals'],
     subtask:['flowId'], boLookup:['entity','output','recordKey'], boCreate:['entity','output','bindings'],
     boUpdate:['entity','output','recordKey','bindings']
   };
@@ -49,8 +49,19 @@ const StudioAssistantAutomation = (() => {
     }
     function node(item) {
       const params = {...item.params}, required = blocks[item.type];
-      if (!required || required.some(k => !Object.hasOwn(params,k)) || Object.keys(params).some(k => !required.includes(k)))
-        throw Error(item.title + ' · параметры блока ' + item.type + ': ' + (required || []).join(', '));
+      const optional={notify:['sources','recipient'],boLookup:['sources'],boCreate:['sources'],boUpdate:['sources'],
+        boQuery:['where','limit'],transition:['sources','recordKey'],branch:['sources'],transform:['sources'],
+        map:['sources','limit','flowId'],wait:['waitKind','seconds','eventType']};
+      const allowed=[...(required||[]),...(optional[item.type]||[])];
+      const refs=params.sources||[];
+      const replaces=k=>k==='field'&&refs.some(r=>r.slot==='value') || k==='recordKey'&&refs.some(r=>r.slot==='record') ||
+        k==='text'&&refs.some(r=>r.slot==='message');
+      if(!required||required.some(k=>!Object.hasOwn(params,k)&&!replaces(k))||Object.keys(params).some(k=>!allowed.includes(k)))
+        throw Error(item.title+' · параметры блока '+item.type+': '+allowed.join(', '));
+      if(params.sources){
+        requireUnique(refs,r=>r.slot,item.title);
+        params.sources=Object.fromEntries(refs.map(r=>[r.slot,{node:r.node,key:r.key}]));
+      }
       if (item.type === 'transform' && params.target.length > 40) throw Error(item.title + ' · ключ результата длиннее 40 символов.');
       if (params.entity) {
         const cls = entity(params.entity);
@@ -95,9 +106,12 @@ const StudioAssistantAutomation = (() => {
         edges:[...(original?.edges || []),...edges.filter(e => !known.has(edgeKey(e)))]};
       if (item.inputClass) definition.inputClass = entity(item.inputClass).id;
       if (item.roles) definition.roles = item.roles.map(role);
+      for(const key of ['trigger','inputs','results','eventOp','periodMinutes'])if(Object.hasOwn(item,key))definition[key]=item[key];
+      if(item.scheduleRole)definition.scheduleRole=role(item.scheduleRole);
       for (const e of definition.edges) {
         const from = definition.nodes.find(n => n.id === e.from);
         if (!from || !definition.nodes.some(n => n.id === e.to)) throw Error(item.name + ' · не найден блок связи ' + e.from + ' → ' + e.to);
+        if(e.when==='error'&&from.onError==='catch')continue;
         if (from.type === 'branch' ? !['yes','no'].includes(e.when) : (e.when || 'always') !== 'always')
           throw Error(from.title + ' · проверьте выход ребра (' + e.when + ').');
       }

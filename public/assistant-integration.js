@@ -30,6 +30,22 @@ const StudioAssistantIntegration = {
       const p=input.previousProposal;
       if(p.contextId!==id||p.baseVersion!==StudioAssistantTools.revision(project.draft))delete input.previousProposal;
     }
+    if(['live','demo'].includes(this.assistantMode)){
+      const intent=StudioAssistantFiles.buildIntent(input.message||input.prompt);
+      const declared=StudioAssistantFiles.declaredChanges(input.attachments,intent);
+      if(declared){
+        try{
+          const result=this.makeAssistantPlan(input,declared);
+          return {...result,providerLabel:'Спецификация из ТЗ'};
+        }catch(error){
+          if(error.code==='studio_no_changes')return {kind:'answer',text:error.message,providerLabel:'Спецификация из ТЗ'};
+          if(this.assistantMode!=='live')throw error;
+          // A customer's saved classes may have different IDs or labels. Use the current draft to repair the binding.
+          input.specificationIssue=error.message;
+          input.screensOnly=intent.kind==='screens'&&project.draft.classes.length>0;
+        }
+      }
+    }
     if(this.assistantMode==='live'){
       return StudioCloudChat.plan(input,spec=>this.makeAssistantPlan(input,spec),revision=>{
         this.assistantContext(id);

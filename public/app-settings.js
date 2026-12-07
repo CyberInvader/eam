@@ -49,6 +49,7 @@ const ApplicationSettings = (()=>{
     add(model.task,'role','single','/task/role');
     for(const f of model.task?.flows||[]) {
       add(f,'roles','list','/task/flows/'+f.id+'/roles');
+      add(f,'scheduleRole','single','/task/flows/'+f.id+'/scheduleRole');
       for(const n of f.nodes||[])add(n.params,'role','single','/task/flows/'+f.id+'/nodes/'+n.id+'/role');
     }
     return slots;

@@ -3,7 +3,7 @@ const nav=[
  ['overview','Обзор','Layers3','Обзор приложения','Состав приложения и выпуски.'],
  ['data','Данные','Database','Модель данных','Таблицы, поля и связи, на которых построено приложение.'],
  ['objects','Бизнес-объекты','Box','Бизнес-объекты','Классы над таблицами, атрибуты, правила и контракт авто-API.'],
- ['tasks','Задачи','Zap','Задачи и события','Настройте операции над объектами и условия их запуска.'],
+ ['tasks','Автоматизация','Zap','Автоматизация','Настройте операции над объектами и условия их запуска.'],
  ['process','Процессы','Workflow','Процессы','Определите состояния объектов, переходы и исполнителей.'],
  ['ui','Конструктор UI','PanelsTopLeft','Конструктор страниц','Соберите страницу из компонентов, привяжите данные и проверьте действия под рабочей ролью.'],
  ['reports','Отчёты','ChartNoAxesColumnIncreasing','Конструктор отчётов','Выберите класс и поле группировки для отчёта.'],
@@ -70,8 +70,9 @@ const app=createApp({
    const project=state.project,model=runtime||env!=='dev'?project.envs[env].m:project.draft;
    const role=ApplicationSettings.roles(model)[0];
    const studioView=studioSections.find(n=>n.id===query.get('view'))?.id||'overview';
-   return {state,theme:Theme.current(),studioGroups,utilityNav,commandQuery:'',commandIndex:0,entryErrors:[],subjectId:'',runtimePages:runtime&&Pages.list(model).length>0&&(model.navigation?.mode!=='registry'||!!query.get('page')),runtimePageId:runtime?query.get('page')||'':'',apiBody:'{}',apiRecord:'',comment:'',nav,types:EAM.types,system:EAM.system,page:runtime?'runtime':editor?'objects':studioView,runtimeReport:false,env,target:'stage',tableId:model.tables[0]?.id||'',classId:editor?.cls.id||model.classes[0]?.id||'',dataTab:'Таблицы',tableQuery:'',objTab:editor?.tab||'Атрибуты',role,step:1,reportIdx:0,menu:false,modal:'',buf:{},error:'',msg:'',timer:0,search:'',apiTab:'JSON Schema',apiResponse:null,apiAction:'list',selectedId:'',draftNote:'',assistantMode:'live',recordListMode:'Список'}},
+   return {state,theme:Theme.current(),studioGroups,utilityNav,automationTab:'Сценарии',commandQuery:'',commandIndex:0,entryErrors:[],subjectId:'',runtimePages:runtime&&Pages.list(model).length>0&&(model.navigation?.mode!=='registry'||!!query.get('page')),runtimePageId:runtime?query.get('page')||'':'',apiBody:'{}',apiRecord:'',comment:'',nav,types:EAM.types,system:EAM.system,page:runtime?'runtime':editor?'objects':studioView,runtimeReport:false,env,target:'stage',tableId:model.tables[0]?.id||'',classId:editor?.cls.id||model.classes[0]?.id||'',dataTab:'Таблицы',tableQuery:'',objTab:editor?.tab||'Атрибуты',role,step:1,reportIdx:0,menu:false,modal:'',buf:{},error:'',msg:'',timer:0,search:'',apiTab:'JSON Schema',apiResponse:null,apiAction:'list',selectedId:'',draftNote:'',assistantMode:'live',recordListMode:'Список'}},
  computed:{
+ ...AutomationRuntime.computed,
  roles(){return ApplicationSettings.roles(this.m)},
  flow(){return WorkflowEngine.forClass(this.m,this.c)},
  airport(){return this.ctx?.template==='airport'},
@@ -109,12 +110,12 @@ const app=createApp({
  },
  api(){const cls=this.c,sch=EAM.schema(this.m,cls);if(this.apiTab==='JSON Schema')return JSON.stringify(sch,null,2);if(this.apiTab==='GraphQL')return 'type '+cls.id+' {\n  id: ID!\n'+cls.attrs.map(a=>'  '+a.field+': '+({integer:'Int',number:'Float',boolean:'Boolean'}[sch.properties[a.field].type]||'String')+(a.required?'!':'')).join('\n')+'\n}';return 'GET    /api/v1/bo/'+cls.id+'\nPOST   /api/v1/bo/'+cls.id+'\nGET    /api/v1/bo/'+cls.id+'/{id}\nPATCH  /api/v1/bo/'+cls.id+'/{id}\nGET    /api/v1/bo/'+cls.id+'/$schema\nGET    /api/v1/bo/'+cls.id+'/{id}/$form\nGET    /api/v1/bo/'+cls.id+'/{id}/history\nPOST   /api/v1/bo/'+cls.id+'/query\nPOST   /api/v1/bo/'+cls.id+'/bulk\nPOST   /api/v1/bo/'+cls.id+'/{id}/transitions/{transition}';}
  },
- mounted(){if(this.state.unavailable)return;if(!this.studio){
+ mounted(){if(this.state.unavailable)return;this.installAutomationTransport();this._automationTimer=setInterval(()=>this.tickAutomation(),1000);if(!this.studio){
    this.roleChange(this.role);
    const route=this.visibleRuntimePages.find(p=>p.id===(this.runtimePageId||this.m.navigation?.home))||this.visibleRuntimePages[0];
    if(route?.kind==='registry'&&(this.runtimePageId||this.m.navigation?.mode!=='registry'))this.showRuntimePage(route.id);
  }window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});window.addEventListener('keydown',this.globalKey);this.setWindowTitle();},
- beforeUnmount(){window.removeEventListener('keydown',this.globalKey);},
+ beforeUnmount(){if(this._automationListener)navigator.serviceWorker?.removeEventListener('message',this._automationListener);clearInterval(this._automationTimer);window.removeEventListener('keydown',this.globalKey);},
  watch:{page(){this.setWindowTitle()},'ctx.app'(){this.setWindowTitle()},modal(value,old){
    if(!old&&value)this._focusReturn=document.activeElement;
    this.$nextTick(()=>{
@@ -127,6 +128,7 @@ const app=createApp({
  },objTab(){if(this.page==='objects')this.syncAddress()},classId(){if(this.page==='objects')this.syncAddress()},p:{deep:true,handler(){this.persistProject();}}},
  methods:{
  ...StudioAssistantIntegration,
+ ...AutomationRuntime.methods,
  persistProject(){
    if(this.state.unavailable)return false;
    try{StudioProjectStorage.save(this.state.context,this.p);return true;}
@@ -318,7 +320,7 @@ const app=createApp({
      const env=EAM.copy(this.installed),input={...this.visibleData(cls,row),...action.input,class_id:cls.id,record_id:row.id};
      if(this.m.task?.legacyDefinitions&&action.flowId==='create_work_order'&&cls.id==='RepairRequest')input.request_id=row.id;
      const result=this.launchTask(env,action.flowId,input);
-     if(result.ok)this.p.envs[this.env]=env;
+     if(result.ok||result.status==='waiting')this.p.envs[this.env]=env;
      else if(result.run)this.installed.log.unshift({at:EAM.now(),text:result.message,taskRun:result.run});
      done?.(result);this.notify(result.message);return
    }
@@ -335,8 +337,9 @@ const app=createApp({
    else if(kind==='detail')this.showRecord(row);
    else this.transition(action.transitionId);
  },
- launchTask(env,flowId,input){const rows=Object.fromEntries(this.m.classes.map(c=>[c.id,(env.rows[c.id]||[]).filter(r=>this.allowClass(c)&&ObjectStore.canRead(this.m,c,this.role,r))]));
-   return TaskRunner.run({model:this.m,env:this.env,rows,taskEnv:env,log:env.log,role:this.role,flowId,input,
+ launchTask(env,flowId,input){return TaskRunner.run(this.automationOptions(env,flowId,input));},
+ automationOptions(env,flowId,input){const rows=Object.fromEntries(this.m.classes.map(c=>[c.id,(env.rows[c.id]||[]).filter(r=>this.allowClass(c)&&ObjectStore.canRead(this.m,c,this.role,r))]));
+   return {model:this.m,env:this.env,rows,taskEnv:env,log:env.log,role:this.role,flowId,input,connections:env.automationConnections||TaskRunner.defaultConnections,allowClass:this.allowClass,feature:this.feature,
    commitRecord:(classId,values,id)=>ObjectStore.write(this.m,env,this.m.classes.find(c=>c.id===classId),this.role,values,id),
    commitOrder:(request,data)=>{
      if(!ObjectStore.canRead(this.m,this.m.classes.find(c=>c.id==='RepairRequest'),this.role,request))throw Error('Заявка недоступна.');
@@ -347,7 +350,7 @@ const app=createApp({
      const reply=ObjectStore.write(this.m,env,work,this.role,data);
      if(!reply.ok)throw Error(reply.message);
      const order=env.rows.WorkOrder.find(r=>r.id===reply.recordId);order.step=request.step;return {id:order.id};
-   }});
+   }};
  },
  showRecord(r){this.selectedId=r.id;this.open('detail')},
  stateName(row){return this.flow?WorkflowEngine.state(this.flow,row)?.name||'': '';},
@@ -516,6 +519,7 @@ app.component('page-runtime', Pages.Runtime);
 app.component('studio-review',StudioReview);
 app.component('scenario-guide', ScenarioGuide);
 app.component('task-lab', TaskLab);
+app.component('automation-inbox',AutomationInbox);
 app.component('insights-view', InsightsView);
 app.component('admin-lab', AdminLab);
 app.mount('#studio-mount');
