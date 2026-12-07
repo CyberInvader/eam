@@ -36,9 +36,9 @@
   const triggers = ['Кнопка UI','Переход процесса','Событие БО','Расписание','API'];
   const port = (key,label,type='string',target='') => ({key,label,type,target});
   function fieldPort(model,cls,f,key=f.id){
-    const relation=model.relations?.find(r=>r.from===cls?.table && r.field===f.id);
+    const relation=model.relations?.find(r=>r.kind!=='N:M' && r.from===cls?.table && r.field===f.id);
     const linked=model.classes.find(c=>c.table===relation?.to);
-    return port(key,f.label,linked?'ref':f.type==='decimal'?'number':f.type||'string',linked?.id);
+    return {...port(key,f.label,linked?'ref':f.type==='decimal'?'number':f.type||'string',linked?.id),opts:f.opts};
   }
   function outputs(model,flow,n){
     const p=n.params, cls=model.classes.find(c=>c.id===(n.type==='input'?flow.inputClass:p.classId));
@@ -75,9 +75,15 @@
     const inbound=new Map(flow.nodes.map(n=>[n.id,[]]));
     const byId=new Map(flow.nodes.map(n=>[n.id,n]));
     for(const edge of flow.edges)inbound.get(edge.to)?.push(edge);
-    const guarantees=new Map(),ancestry=new Map();
+    const guarantees=new Map(),ancestry=new Map(),possibleErrors=new Map();
     for(const key of order){
       const parents=inbound.get(key);
+      const errors=new Set();
+      for(const e of parents){
+        for(const origin of possibleErrors.get(e.from)||[])errors.add(origin);
+        if(e.when==='error')errors.add(e.from);
+      }
+      possibleErrors.set(key,errors);
       const paths=parents.map(e=>new Set([e.from,...(guarantees.get(e.from)||[])]));
       const ancestors=new Set(parents.flatMap(e=>[e.from,...(ancestry.get(e.from)||[])]));
       const sure=new Set([...(paths[0]||[])].filter(k=>paths.every(s=>s.has(k))));
@@ -87,12 +93,22 @@
       }
       guarantees.set(key,sure);ancestry.set(key,ancestors);
     }
-    return guarantees;
+    return {guarantees,possibleErrors};
   }
   function available(model,flow,id,graph=guaranteesByNode(flow)){
-    const sure=graph.get(id)||new Set();
-    return flow.nodes.filter(n=>sure.has(n.id)&&!['continue','catch'].includes(n.onError)).flatMap(n=>
-      outputs(model,flow,n).map(p=>({...p,node:n.id,sourceTitle:n.title})));
+    const sure=graph.guarantees.get(id)||new Set(),mayHaveFailed=graph.possibleErrors.get(id)||new Set();
+    const direct=new Set(flow.edges.filter(e=>e.to===id).map(e=>e.from));
+    return flow.nodes.filter(n=>sure.has(n.id)&&n.onError!=='continue'&&!(n.onError==='catch'&&mayHaveFailed.has(n.id)))
+      .sort((a,b)=>Number(direct.has(b.id))-Number(direct.has(a.id)))
+      .flatMap(n=>outputs(model,flow,n).map(p=>({...p,node:n.id,sourceTitle:n.title,direct:direct.has(n.id)})));
+  }
+  function conditionCatalog(model,flow,n,choices=available(model,flow,n.id)){
+    const cls=n.type==='boQuery'&&model.classes.find(c=>c.id===n.params.classId);
+    const fields=cls?[port('id','Идентификатор записи','ref',cls.id),
+      ...blockFields(model,cls).filter(f=>f.id!=='id').map(f=>fieldPort(model,cls,f))]:[];
+    return [...fields.map(p=>({...p,field:p.key,group:'Запись · '+cls.name})),
+      ...choices.map(p=>({...p,group:(p.direct?'Предыдущий шаг · ':'Ранее · ')+p.sourceTitle}))]
+      .map(p=>({...p,targetName:model.classes.find(c=>c.id===p.target)?.name}));
   }
   function compatible(actual,wanted){
     if(!wanted||wanted.type==='any')return true;
@@ -105,6 +121,16 @@
     if(['boLookup','boUpdate','transition'].includes(n.type))slots.record=port('','Запись','ref',cls?.id);
     if(['branch','transform','script'].includes(n.type))slots.value=port('','Значение','any');
     if(n.type==='map')slots.value=port('','Список','list');
+    if(n.type==='subtask'){
+      const child=flows(model).find(f=>f.id===p.flowId);
+      if(child?.inputClass)slots['arg.record_id']=port('','Входная запись сценария','ref',child.inputClass);
+      for(const arg of child?.inputs||[])slots['arg.'+arg.key]=port('',arg.label,arg.type);
+    }
+    if(n.type==='sql'){
+      const param=/\bWHERE\s+(\w+)\s*=\s*:(\w+)/i.exec(p.query||'');
+      const f=param&&blockFields(model,cls).find(f=>f.id===param[1]);
+      if(param)slots['arg.'+param[2]]={...(f?fieldPort(model,cls,f):param[1]==='id'?port('','','ref',cls?.id):port('','','any')),label:'Параметр · '+param[2]};
+    }
     if(n.type==='notify'){
       slots.message=port('','Текст сообщения');slots.recipient=port('','Получатель');slots.link=port('','Ссылка','any');
     }
@@ -121,6 +147,7 @@
     let key=source.key;
     if(['boLookup','boCreate','boUpdate'].includes(producer.type))key=key==='id'?p.output:p.output+'_'+key.slice(5);
     if(producer.type==='transform')key=p.target;
+    if(producer.type==='input'&&!Object.hasOwn(state.output||{},key)&&run.flow.inputs?.some(i=>i.key===key&&!i.required))return null;
     if(!Object.hasOwn(state.output||{},key)||state.output[key]===undefined)
       throw Error('Шаг «'+producer.title+'» не вернул выбранное значение.');
     return state.output[key];
@@ -128,6 +155,13 @@
   function valueFor(run,n,slot,fallback){
     const src=n.params.sources?.[slot];
     return src?outputValue(run,src):fallback;
+  }
+  function mappedArguments(n,run,fallback){
+    const args={...fallback};
+    for(const [slot,source] of Object.entries(n.params.sources||{})){
+      if(slot.startsWith('arg.'))args[slot.slice(4)]=outputValue(run,source);
+    }
+    return args;
   }
   function finalPorts(model,flow){
     const terminal=flow.nodes.filter(n=>!flow.edges.some(e=>e.from===n.id));
@@ -164,6 +198,21 @@
     for(const n of flow.nodes){
       if(n.type==='wait'&&n.params.waitKind==='event'&&!/^bo\.[^.]+\.(created|updated|transitioned)$/.test(n.params.eventType||''))return n.title+' · выберите событие ожидания.';
       if(n.type==='wait'&&n.params.waitKind==='timer'&&!(Number(n.params.seconds)>0))return n.title+' · задайте положительное время ожидания.';
+      if(n.params.condition!=null){
+        if(!['boQuery','branch'].includes(n.type)||n.params.where||n.params.expression)return n.title+' · выберите один способ задания условия.';
+        graph??=guaranteesByNode(flow);
+        try{AutomationCEL.compile(n.params.condition,conditionCatalog(model,flow,n,available(model,flow,n.id,graph)));}
+        catch(e){return n.title+' · '+e.message;}
+      }
+      if(['boQuery','branch'].includes(n.type)){
+        try{
+          const raw=n.params.where||n.params.expression;
+          if(needsPorts(raw)){
+            graph??=guaranteesByNode(flow);
+            AutomationCEL.manual(raw,conditionCatalog(model,flow,n,available(model,flow,n.id,graph)));
+          }
+        }catch(e){return n.title+' · '+e.message;}
+      }
       const refs=Object.entries(n.params.sources||{});if(!refs.length)continue;
       graph??=guaranteesByNode(flow);
       const choices=available(model,flow,n.id,graph),slots=bindingSlots(model,n);
@@ -367,13 +416,48 @@
     if(p.result==='error'||(p.result==='retry'&&attempt===1))throw Error('Демо-коннектор вернул таймаут.');
     return {connector:url?.host||p.system||'ERP',method:p.method||'GET',response:200,simulated:true};
   }
+  function needsPorts(text){
+    return !!text&&Rules.inspect(text).some(key=>key==='steps'||key.startsWith('steps.')||key.startsWith('bo._x_'));
+  }
+  function preparedCondition(model,n,run){
+    const catalog=conditionCatalog(model,run.flow,n);
+    const plan=n.params.condition?AutomationCEL.compile(n.params.condition,catalog):AutomationCEL.manual(n.params.where||n.params.expression,catalog);
+    const fromSteps=new Map();
+    for(const src of plan.operands.filter(p=>p.node)){
+      const key=AutomationCEL.path(src),value=outputValue(run,src);
+      fromSteps.set(key,value);
+      (run.nodes[n.id].bindings??={})[key]=copy(value);
+    }
+    return {fields:plan.operands.filter(p=>p.field).map(p=>p.field),
+      test:(row,base)=>AutomationCEL.evaluate(plan,p=>p.field?row[p.field]:fromSteps.get(AutomationCEL.path(p)),base)};
+  }
   function lookupRows(n,run,options){
     const p=n.params,cls=options.model.classes.find(c=>c.id===p.classId);
     if(options.allowClass?.(cls)===false)throw Error('Бизнес-объект недоступен.');
     const limit=Math.min(10000,Math.max(1,Number(p.limit)||100));
-    const rows=projectedRows(options.model,options.taskEnv||options,cls,run.role);
-    const selected=p.where?rows.filter(row=>Rules.evaluate(p.where,{...row,bo:row,input:run.input})===true):rows;
-    return {items:selected.slice(0,limit).map(r=>r.id),count:Math.min(limit,selected.length)};
+    const env=options.taskEnv||options,model=options.model;
+    if(!cls?.perms?.[run.role]?.read)throw Error('Нет права чтения бизнес-объекта.');
+    const condition=p.condition||needsPorts(p.where)?preparedCondition(model,n,run):null;
+    const classFields=new Set(cls.attrs.map(a=>a.field));
+    const used=new Set(condition?.fields||[]);
+    if(p.where)for(const path of Rules.inspect(p.where)){
+      const key=path.replace(/^bo\./,'').split('.')[0];
+      if(classFields.has(key))used.add(key);
+    }
+    const items=[];
+    for(const record of env.rows[cls.id]||[]){
+      if(!ObjectStore.canRead(model,cls,run.role,record))continue;
+      if(condition||p.where){
+        const form=Rules.form(model,cls,record.data,{role:run.role,record,step:record.step});
+        if([...used].some(key=>key!=='id'&&!form[key]?.visible))continue;
+        const row={...Object.fromEntries(Object.entries(record.data).filter(([key])=>form[key]?.visible)),id:record.id};
+        const base=p.where?{...row,bo:row,input:run.input}:{};
+        if(!(condition?condition.test(row,base):Rules.evaluate(p.where,base)===true))continue;
+      }
+      items.push(record.id);
+      if(items.length===limit)break;
+    }
+    return {items,count:items.length};
   }
   function execute(n,run,options) {
     const {rows,model,role,commitOrder}=options,ctx=run.context,p=n.params;
@@ -408,7 +492,8 @@
           const records=options.taskEnv?.rows||rows;
           const record=records[cls.id]?.find(r=>r.id===recordId&&ObjectStore.canRead(model,cls,role,r));
           if(!record)throw Error('Запись класса '+cls.name+' недоступна.');
-          const projected=ObjectStore.project(model,cls,record,role);
+          const form=Rules.form(model,cls,record.data,{role,record,step:record.step});
+          const projected=Object.fromEntries(Object.keys(form).filter(k=>form[k].visible).map(k=>[k,record.data[k]??null]));
           return {[p.output]:record.id,...Object.fromEntries(Object.entries(projected).map(([k,v])=>[p.output+'_'+k,v]))};
         }
         const values={};
@@ -437,7 +522,7 @@
         return {order_id:result.id,simulated:!commitOrder};
       }
       case 'branch': {
-        const yes=p.expression?Rules.evaluate(p.expression,{...ctx,input:run.input,user:{role}}):String(valueFor(run,n,'value',ctx[p.field]))===String(p.equals);
+        const yes=(p.condition||needsPorts(p.expression))?preparedCondition(model,n,run).test({},{...ctx,input:run.input,user:{role}}):p.expression?Rules.evaluate(p.expression,{...ctx,input:run.input,user:{role}}):String(valueFor(run,n,'value',ctx[p.field]))===String(p.equals);
         if(typeof yes!=='boolean')throw Error('Условие должно вернуть true или false.');
         return {branch:yes?'yes':'no'};
       }
@@ -469,12 +554,14 @@
         const cls=model.classes.find(c=>c.id===(p.classId||(generic(model)?model.classes[0]?.id:'Equipment')));
         if(options.allowClass?.(cls)===false)throw Error('Бизнес-объект недоступен.');
         const rows=projectedRows(model,options.taskEnv||options,cls,role);
-        const query=selectRows(p,rows,run.input,cls);if(query)return query;
+        const query=selectRows(p,rows,mappedArguments(n,run,run.input),cls);if(query)return query;
         const selected=p.field?rows.filter(r=>Object.hasOwn(r,p.field)&&String(r[p.field])===String(p.equals)):rows;
         return {count:selected.length,items:selected.slice(0,Math.min(100,Math.max(1,+p.limit||100))).map(r=>r.id),source:cls.id,query:p.field?'SELECT WHERE':'COUNT'};
       }
       case 'subtask': {
-        const child=runChild(p.flowId,ctx,run,options);
+        const args=mappedArguments(n,run,ctx);
+        if(p.sources?.['arg.record_id'])args.class_id=flows(model).find(f=>f.id===p.flowId)?.inputClass;
+        const child=runChild(p.flowId,args,run,options);
         if(child.status==='waiting')run.nodes[n.id].waitingFor=[child.id];
         return {subtask:p.flowId,subRun:child.id};
       }
@@ -580,9 +667,9 @@
   }
   window.TaskRunner={run:runTask,continueRun,validate,definitions:flows,defaultConnections:demoConnections};
   window.TaskLab={
-    components:{TaskCanvas:window.TaskCanvas},
+    components:{TaskCanvas:window.TaskCanvas,AutomationCelEditor:window.AutomationCelEditor},
     props:['model','editable','rows','log','role','env','connections'],emits:['preview','connections'],
-    data(){return {flowId:'create_work_order',selected:'start',screen:'Граф',err:'',input:'',session:null,inspected:'',filter:'all',query:'',simulation:null,connectionName:'',connectionHost:'',credentialAlias:'',statusText,triggers,parameterTypes};},
+    data(){return {flowId:'create_work_order',selected:'start',celEditing:false,screen:'Граф',err:'',input:'',session:null,inspected:'',filter:'all',query:'',simulation:null,connectionName:'',connectionHost:'',credentialAlias:'',statusText,triggers,parameterTypes};},
     computed:{
       generic(){return generic(this.model);},
       types(){return this.generic&&!this.model.task?.legacyDefinitions?Object.fromEntries(Object.entries(types).filter(([type])=>!['order','lookup'].includes(type))):types;},
@@ -590,12 +677,27 @@
       profiles(){return this.connections||demoConnections;},
       filteredFlows(){const q=this.query.trim().toLowerCase();return this.list.filter(f=>f.name.toLowerCase().includes(q));},
       choices(){return available(this.model,this.flow,this.focused.id);},
+      conditionFields(){return conditionCatalog(this.model,this.flow,this.focused,this.choices);},
+      conditionText(){
+        const p=this.focused.params;
+        if(!p.condition)return p.where||p.expression||'';
+        try{return AutomationCEL.compile(p.condition,this.conditionFields).text;}catch(e){return e.message;}
+      },
+      inputGroups(){
+        const groups=[];
+        for(const p of this.choices){
+          let g=groups.find(g=>g.id===p.node);
+          if(!g){g={id:p.node,label:p.sourceTitle,direct:p.direct,ports:[]};groups.push(g);}
+          g.ports.push(p);
+        }
+        return groups;
+      },
       resultChoices(){return finalPorts(this.model,this.flow);},
       slots(){return bindingSlots(this.model,this.focused);},
       outputLabels(){return Object.fromEntries(this.flow.nodes.map(n=>{
         const ports=outputs(this.model,this.flow,n);return [n.id,ports[0]?.label||''];
       }));},
-      directSlots(){return Object.fromEntries(Object.entries(this.slots).filter(([key])=>!key.startsWith('field.')));},
+      directSlots(){if(this.focused.type==='branch'&&this.conditionText)return {};return Object.fromEntries(Object.entries(this.slots).filter(([key])=>!key.startsWith('field.')));},
       nodeOutputs(){return outputs(this.model,this.flow,this.focused);},
       classFields(){return blockFields(this.model,this.model.classes.find(c=>c.id===this.focused?.params.classId));},
       flow(){return this.list.find(f=>f.id===this.flowId)||this.list[0];},
@@ -618,9 +720,20 @@
       env(){this.clearRun();},model(){this.clearRun();},role(){this.clearRun();}
     },
     methods:{
-      clearRun(){this.simulation=null;this.session=null;this.err='';this.inspected='';this.input='';},
+      clearRun(){this.celEditing=false;this.simulation=null;this.session=null;this.err='';this.inspected='';this.input='';},
       selectFlow(id){this.flowId=id;this.selected='start';this.clearRun();if(this.screen==='Прогон')this.input=this.sample();},
-      selectNode(n){this.selected=n.id;this.err='';},
+      saveCondition({condition,raw}){
+        this.edit((f,n)=>{
+          const key=n.type==='boQuery'?'where':'expression';
+          delete n.params.condition;delete n.params[key];
+          if(condition)n.params.condition=condition;
+          else if(raw)n.params[key]=raw;
+          if(n.type==='branch'&&(condition||raw)&&n.params.sources)delete n.params.sources.value;
+        });
+        this.celEditing=false;
+      },
+      portType:port=>AutomationCEL.typeName(port),
+      selectNode(n){this.celEditing=false;this.selected=n.id;this.err='';},
       edit(fn){if(!this.editable)return;const defs=copy(this.list);const f=defs.find(f=>f.id===this.flow.id);const n=f.nodes.find(n=>n.id===this.focused.id);fn(f,n);this.model.task??={};this.model.task.flows=defs;this.err='';},
       change(key,value){this.edit((f,n)=>{n[key]=value;});},
       param(key,value){this.edit((f,n)=>{n.params[key]=value;});},
@@ -828,6 +941,9 @@
           </details>
         </section>
         <section class="panel tl-inspector"><span class="little">СВОЙСТВА БЛОКА</span><h2>{{types[focused.type][0]}}</h2>
+          <details v-if="focused.type!=='input'" class="au-entry"><summary>Вход шага <small>{{choices.length}} полей</small></summary>
+            <section v-for="g in inputGroups" :key="g.id"><small>{{g.direct?'Предыдущий шаг':'Ранее по графу'}}</small><h4>{{g.label}}</h4><div v-for="p in g.ports" :key="p.key"><span>{{p.label}}</span><small>{{portType(p)}}</small></div></section>
+            <p v-if="!choices.length" class="sub">На всех путях до этого блока пока нет общего результата.</p></details>
           <label>Название блока<input :disabled="!editable" :value="focused.title" @input="change('title',$event.target.value)" maxlength="60"></label>
           <template v-if="['boLookup','boCreate','boUpdate','boQuery','transition'].includes(focused.type)">
             <label>Бизнес-объект<select :disabled="!editable" :value="focused.params.classId" @change="setBlockClass($event.target.value)"><option value="">Выберите класс</option><option v-for="c in model.classes" :value="c.id">{{c.name}}</option></select></label>
@@ -837,21 +953,25 @@
               <div v-for="(b,i) in focused.params.bindings" class="block">
                 <label>Поле<select :disabled="!editable" :value="b.field" @change="updateMapping(i,'field',$event.target.value)"><option v-for="a in classFields" :value="a.id">{{a.label}}</option></select></label>
                 <label>Взять значение<select :disabled="!editable" :value="sourceValue('field.'+b.field)||b.kind" @change="setFieldSource(i,$event.target.value)">
-                <option value="literal">Задать значение</option><optgroup label="Предыдущие шаги"><option v-for="p in choicesFor('field.'+b.field)" :value="JSON.stringify([p.node,p.key])">{{p.sourceTitle}} → {{p.label}}</option></optgroup><option value="input">Вход по ключу</option></select></label>
+                <option value="literal">Задать значение</option><optgroup label="Предыдущие шаги"><option v-for="p in choicesFor('field.'+b.field)" :value="JSON.stringify([p.node,p.key])">{{p.direct?"Предыдущий шаг":"Ранее"}} · {{p.sourceTitle}} → {{p.label}}</option></optgroup><option value="input">Вход по ключу</option></select></label>
                 <label v-if="!focused.params.sources?.['field.'+b.field]">Значение<input :disabled="!editable" :value="b.value" @change="updateMapping(i,'value',$event.target.value)"></label>
                 <button v-if="editable" class="plain" @click="removeMapping(i)">Убрать поле</button>
               </div><button v-if="editable" class="plain" :disabled="classFields.length===(focused.params.bindings||[]).length" @click="addMapping">Добавить поле</button>
             </template>
           </template>
-          <label v-if="focused.type==='boQuery'">Условие отбора (CEL)<input :disabled="!editable" :value="focused.params.where" placeholder="bo.active == true" @change="param('where',$event.target.value)"></label>
+          <section v-if="['boQuery','branch'].includes(focused.type)" class="au-condition">
+            <h3>{{focused.type==='boQuery'?'Условие отбора записей':'Условие ветвления'}}</h3>
+            <code v-if="conditionText">{{conditionText}}</code>
+            <button type="button" class="plain" @click="celEditing=true">Открыть редактор CEL</button>
+            <automation-cel-editor v-if="celEditing" :key="flow.id+'/'+focused.id" :catalog="conditionFields" :condition="focused.params.condition" :raw="focused.params.where||focused.params.expression||''" :title="focused.title" :editable="editable" @save="saveCondition" @close="celEditing=false"></automation-cel-editor>
+          </section>
           <label v-if="['boQuery','sql','map'].includes(focused.type)">Лимит элементов<input type="number" min="1" :disabled="!editable" :value="focused.params.limit||(focused.type==='map'?10000:100)" @change="param('limit',+$event.target.value)"></label>
           <label v-if="focused.type==='transition'">Переход<select :disabled="!editable" :value="focused.params.transitionId||''" @change="param('transitionId',$event.target.value)"><option value="">Выберите переход</option><option v-for="t in model.workflows?.find(w=>w.classId===focused.params.classId)?.transitions||[]" :value="t.id">{{t.name}}</option></select></label>
           <label v-if="focused.type==='order'">Тема наряда<input :disabled="!editable" :value="focused.params.title||model.task.title" @input="param('title',$event.target.value)"></label>
           <label v-if="focused.type==='order'">Исполнитель<select :disabled="!editable" :value="focused.params.role||model.task.role" @change="param('role',$event.target.value)"><option v-for="r in rolesForTask()">{{r}}</option></select></label>
-          <template v-if="['branch','transform'].includes(focused.type)"><label v-if="!focused.params.sources?.value">Резервный ключ входа<input :value="focused.params.field" :disabled="!editable" @input="param('field',$event.target.value)"></label>
+          <template v-if="focused.type==='transform'||(focused.type==='branch'&&!conditionText)"><label v-if="!focused.params.sources?.value">Резервный ключ входа<input :value="focused.params.field" :disabled="!editable" @input="param('field',$event.target.value)"></label>
           <label v-if="focused.type==='branch'">Равно значению<input :value="focused.params.equals" :disabled="!editable" @input="param('equals',$event.target.value)"></label>
           <label v-else>Выходное поле<input :value="focused.params.target" :disabled="!editable" @input="param('target',$event.target.value)"></label></template>
-          <label v-if="focused.type==='branch'">Выражение CEL вместо сравнения<input :value="focused.params.expression" :disabled="!editable" placeholder="input.defect == true" @input="param('expression',$event.target.value)"></label>
           <label v-if="['script','map'].includes(focused.type)">Поле входа<input :value="focused.params.field||(focused.type==='map'?'items':generic?'record_id':'request_id')" :disabled="!editable" @input="param('field',$event.target.value)"></label>
           <p v-if="focused.type==='script'" class="sub">Изолированное вычисление на тестовых данных.</p>
           <label v-if="focused.type==='script'">Операция<select :disabled="!editable" :value="focused.params.operation||'upper'" @change="param('operation',$event.target.value)"><option value="upper">Верхний регистр</option><option value="lower">Нижний регистр</option><option value="trim">Убрать пробелы</option><option value="expression">Выражение над value</option></select></label>

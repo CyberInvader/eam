@@ -12,12 +12,15 @@ const StudioAgentContract = (() => {
   const hours={type:'integer',minimum:1,maximum:8760};
   const scalar={anyOf:[{...str,maxLength:500},{type:'number'},{type:'boolean'}]};
   const binding=obj({field:str,kind:choice('input','literal'),value:scalar},['field','kind','value']);
+  const operand={anyOf:[obj({field:str},['field']),obj({node:id,key:str},['node','key'])]};
+  const rightOperand={anyOf:[...operand.anyOf,obj({value:{anyOf:[{type:'string',maxLength:500},{type:'number'},{type:'boolean'}]}},['value'])]};
+  const condition=obj({match:choice('all','any'),rules:{...list(obj({left:operand,op:choice('eq','ne','gt','ge','lt','le','in','has','absent'),right:rightOperand},['left','op']),16),minItems:1}},['match','rules']);
   const node=obj({
     id,type:choice('input','boLookup','boCreate','boUpdate','boQuery','transition','branch','transform','map','join','wait','notify','subtask'),
     title:str,onError:choice('fail','retry','continue','catch'),retries:{type:'integer',minimum:0,maximum:5},
     params:obj({entity:str,output:contextKey,recordKey:contextKey,bindings:list(binding,32),
       field:contextKey,equals:scalar,target:contextKey,text:{...str,maxLength:500},flowId:id,
-      sources:list(obj({slot:str,node:id,key:str},['slot','node','key']),40),recipient:str,where:{...str,maxLength:500},
+      sources:list(obj({slot:str,node:id,key:str},['slot','node','key']),40),recipient:str,condition,where:{...str,maxLength:500},
       limit:{type:'integer',minimum:1,maximum:10000},transitionId:id,waitKind:choice('signal','timer','event'),seconds:{type:'integer',minimum:1,maximum:604800},eventType:str})
   },['id','title','type']);
   const task=obj({id,name:str,inputClass:str,roles:list(str,16),nodes:list(node,64),

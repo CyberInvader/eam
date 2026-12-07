@@ -50,11 +50,11 @@ const StudioAssistantAutomation = (() => {
     function node(item) {
       const params = {...item.params}, required = blocks[item.type];
       const optional={notify:['sources','recipient'],boLookup:['sources'],boCreate:['sources'],boUpdate:['sources'],
-        boQuery:['where','limit'],transition:['sources','recordKey'],branch:['sources'],transform:['sources'],
+        boQuery:['where','limit','condition'],transition:['sources','recordKey'],branch:['sources','condition'],subtask:['sources'],transform:['sources'],
         map:['sources','limit','flowId'],wait:['waitKind','seconds','eventType']};
       const allowed=[...(required||[]),...(optional[item.type]||[])];
       const refs=params.sources||[];
-      const replaces=k=>k==='field'&&refs.some(r=>r.slot==='value') || k==='recordKey'&&refs.some(r=>r.slot==='record') ||
+      const replaces=k=>item.type==='branch'&&params.condition&&['field','equals'].includes(k) || k==='field'&&refs.some(r=>r.slot==='value') || k==='recordKey'&&refs.some(r=>r.slot==='record') ||
         k==='text'&&refs.some(r=>r.slot==='message');
       if(!required||required.some(k=>!Object.hasOwn(params,k)&&!replaces(k))||Object.keys(params).some(k=>!allowed.includes(k)))
         throw Error(item.title+' · параметры блока '+item.type+': '+allowed.join(', '));
@@ -67,6 +67,16 @@ const StudioAssistantAutomation = (() => {
         const cls = entity(params.entity);
         params.classId = cls.id;
         delete params.entity;
+        if(params.condition){
+          params.condition={...params.condition,rules:params.condition.rules.map(rule=>{
+            const next={...rule};
+            for(const side of ['left','right']){
+              const ref=rule[side];
+              if(ref?.field&&ref.field!=='id')next[side]={field:field(cls,ref.field)};
+            }
+            return next;
+          })};
+        }
         if (params.bindings) params.bindings = params.bindings.map(b => {
           if (b.kind === 'input' && !contextKey(b.value)) throw Error(item.title + ' · укажите входной ключ для «' + b.field + '».');
           const key = field(cls,b.field);
@@ -214,10 +224,10 @@ const StudioAssistantAutomation = (() => {
           for (const key of availableAfter(task.nodes.find(parent => parent.id === edge.from))) keys.add(key);
         }
         const p = n.params || {}, needs = [];
-        if (['boLookup','boUpdate'].includes(n.type)) needs.push(p.recordKey);
-        if (['transform','map','branch'].includes(n.type) && !p.expression) needs.push(p.field);
-        for (const b of p.bindings || []) if (b.kind === 'input') needs.push(b.value);
-        if (n.type === 'subtask') needs.push(...externalInputs(taskDefs.find(t => t.id === p.flowId)));
+        if (['boLookup','boUpdate'].includes(n.type)&&!p.sources?.record) needs.push(p.recordKey);
+        if (['transform','map','branch'].includes(n.type) && !p.expression&&!p.condition&&!p.sources?.value) needs.push(p.field);
+        for (const b of p.bindings || []) if (b.kind === 'input'&&!p.sources?.['field.'+b.field]) needs.push(b.value);
+        if (n.type === 'subtask') needs.push(...[...externalInputs(taskDefs.find(t => t.id === p.flowId))].filter(key=>!p.sources?.['arg.'+key]));
         for (const key of needs) if (key && !keys.has(key)) required.add(key);
         if (p.output) keys.add(p.output);
         if (n.type === 'boLookup') for (const a of entity(p.classId).attrs) keys.add(p.output + '_' + a.field);
